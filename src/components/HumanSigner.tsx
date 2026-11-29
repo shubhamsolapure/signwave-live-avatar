@@ -85,6 +85,15 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
       if (o instanceof THREE.Bone) bones.current[o.name.replace(/^mixamorig:?/, '')] = { bone: o, rest: o.quaternion.clone() };
     });
 
+    // Preserve the original full-body framing and model scale.
+    const box = new THREE.Box3().setFromObject(root);
+    const height = box.max.y - box.min.y;
+    if (height > 0) {
+      const scale = 1.7 / height;
+      root.scale.setScalar(scale);
+      root.position.set(-(box.max.x + box.min.x) * 0.5 * scale, -box.min.y * scale, -(box.max.z + box.min.z) * 0.5 * scale);
+    }
+
     root.updateWorldMatrix(true, true);
     arms.current = [];
     for (let i = 0; i < SIDES.length; i++) {
