@@ -34,6 +34,12 @@ describe("translate", () => {
     expect(translate("  Hello,   world! ").map((step) => step.source)).toEqual(["hello", "world"]);
   });
 
+  it("preserves unsupported Devanagari words instead of silently dropping them", () => {
+    const steps = translate("अपरिचित");
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ kind: "spell", source: "अपरिचित" });
+  });
+
   it("does not expose a provisional You mapping that reuses the Your clip", () => {
     expect(APPROVED_SIGNS.you).toBeUndefined();
   });
