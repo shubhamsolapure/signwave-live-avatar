@@ -11,6 +11,13 @@ describe('experimental signing math', () => {
   it('migrates every legacy word as prototype', () => { expect(LEGACY_WORDS.length).toBeGreaterThan(70); expect(Object.keys(SIGN_ANIMATIONS)).toEqual(LEGACY_WORDS); expect(Object.values(SIGN_ANIMATIONS).every(s=>s.status==='prototype')).toBe(true); });
   it('samples endpoints and intermediate keyframes', () => { const sign=SIGN_ANIMATIONS['Hello']; const out=createSigningPose(); sampleKeyframes(sign,-1,out); expect(out.right.wrist).toEqual(sign.keyframes[0].right.wrist); sampleKeyframes(sign,99,out); expect(out.right.wrist).toEqual(sign.keyframes[sign.keyframes.length-1].right.wrist); sampleKeyframes(sign,0.1,out); expect(out.right.wrist.every(Number.isFinite)).toBe(true); });
   it('leaves all 26 alphabet slots unvalidated and unguessed', () => { for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') { expect(FINGERSPELLING[letter].validated).toBe(false); expect(FINGERSPELLING[letter].right).toBeNull(); } });
+  it('keeps unsupported-script slots neutral instead of inventing a gesture', () => {
+    const q = buildPerformance([{ word: null, textOnly: true, sourceWord: 'अपरिचित' }]);
+    const player = createPlayer(), out = createSigningPose();
+    advancePlayer(q, player, 0.2, 1, true, out, {});
+    expect(out.right.wrist).toEqual(NEUTRAL.right.wrist);
+    expect(out.left.wrist).toEqual(NEUTRAL.left.wrist);
+  });
   it('pauses at commas and sentence ends', () => { expect(punctuationPause(',')).toBe(0.22); expect(punctuationPause('?')).toBe(0.5); expect(punctuationPause('.')).toBe(0.5); });
   it('keeps pause frozen and speed factors real', () => { const q=buildPerformance([{word:'Hello'},{word:'Help'}]); const p=createPlayer(), out=createSigningPose(); advancePlayer(q,p,0.2,0.5,true,out,{}); expect(p.time).toBe(0.1); advancePlayer(q,p,1,1,false,out,{}); expect(p.time).toBe(0.1); });
   it('emits each boundary once and returns neutral at end', () => { const q=buildPerformance([{word:'Hello'},{word:'Help'}]); const p=createPlayer(),out=createSigningPose(), events: string[]=[]; const callbacks={onSignStart:(i:number)=>events.push(`start${i}`),onSignComplete:(i:number)=>events.push(`end${i}`),onSequenceComplete:()=>events.push('done')}; advancePlayer(q,p,20,1,true,out,callbacks); advancePlayer(q,p,20,1,true,out,callbacks); expect(events).toEqual(['start0','end0','start1','end1','done']); expect(out.right.wrist).toEqual(NEUTRAL.right.wrist); });
