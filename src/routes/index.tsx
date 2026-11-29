@@ -548,9 +548,9 @@ function Index() {
   const displayFrames = mode === "avatar" ? avatarFrames : frames;
   const cur = displayFrames[idx];
   const avatarSequence = useMemo<SequenceToken[]>(
-    // Text-only fallback frames remain visible in the stage but must not be
-    // converted into a guessed/incorrect handshape by the procedural avatar.
-    () => avatarFrames.filter((f) => !f.textOnly).map((f) => ({ word: f.word, letter: f.word ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord })),
+    // Text-only fallback frames remain in sequence order as neutral holds,
+    // so the caption index cannot drift from the avatar's playback index.
+    () => avatarFrames.map((f) => ({ word: f.word, letter: f.word || f.textOnly ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord, textOnly: f.textOnly })),
     [avatarFrames],
   );
 
