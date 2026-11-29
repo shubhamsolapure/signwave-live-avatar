@@ -1,4 +1,4 @@
-import { blendPose, createSigningPose, letterAnimation, NEUTRAL, sampleKeyframes, SIGN_ANIMATIONS, type SignAnimation, type SigningPose } from './sign-animations';
+import { blendPose, createSigningPose, letterAnimation, NEUTRAL, sampleKeyframes, getSignAnimation, type SignAnimation, type SigningPose } from './sign-animations';
 
 export type SequenceToken = { word: string | null; letter?: string; punctuation?: string; sourceWord?: string };
 export type PerformanceItem = { token: SequenceToken; nonManual: 'question' | 'negation' | 'yes' | 'none'; animation: SignAnimation; from: SigningPose; end: SigningPose; retract: SigningPose; start: number; duration: number; prep: number; pause: number };
@@ -9,7 +9,7 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
   const items: PerformanceItem[] = [];
   let from = NEUTRAL, start = 0;
   tokens.forEach((token, index) => {
-    const animation = token.word ? SIGN_ANIMATIONS[token.word] ?? letterAnimation('') : letterAnimation(token.letter ?? '');
+    const animation = token.word ? getSignAnimation(token.word) ?? letterAnimation(token.sourceWord || '') : letterAnimation(token.letter ?? '');
     const end = createSigningPose(); sampleKeyframes(animation, animation.duration, end);
     const pause = punctuationPause(token.punctuation);
     const final = index === tokens.length - 1;

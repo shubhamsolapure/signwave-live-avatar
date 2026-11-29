@@ -160,21 +160,74 @@ export type Step =
   | { kind: "sign"; source: string; sign: Sign }
   | { kind: "spell"; source: string; letters: string[] };
 
+export const HINDI_TO_ISL: Record<string, string> = {
+  // Devanagari Hindi words mapped to ISL concepts
+  "नमस्ते": "hello", "प्रणाम": "hello", "नमस्कार": "hello",
+  "धन्यवाद": "thank you", "शुक्रिया": "thank you",
+  "मदद": "help", "सहायता": "help",
+  "पानी": "water", "जल": "water",
+  "खाना": "food", "भोजन": "food",
+  "अस्पताल": "hospital", "दवा": "medicine", "दवाई": "medicine",
+  "डॉक्टर": "doctor",
+  "घर": "home", "मकान": "house",
+  "स्कूल": "school", "विद्यालय": "school",
+  "हाँ": "yes", "जी": "yes",
+  "नहीं": "no", "ना": "no", "मत": "no",
+  "आप": "you", "तुम": "you", "तू": "you",
+  "मैं": "i", "हम": "i", "मेरा": "my", "मेरी": "my",
+  "आपका": "your", "तुम्हारा": "your",
+  "दोस्त": "friend", "मित्र": "friend",
+  "परिवार": "family", "माता": "mother", "माँ": "mother", "पिता": "father", "पापा": "father",
+  "आज": "today", "कल": "tomorrow", "सुबह": "morning", "रात": "night",
+  "अच्छा": "good", "बुरा": "bad", "ठीक": "fine", "कृपया": "please", "माफ़": "sorry",
+  "नाम": "name", "क्या": "what", "कहाँ": "where", "कैसे": "how",
+  "चाहिए": "need", "जरूरत": "need",
+  "दर्द": "pain", "बीमार": "sick", "एम्बुलेंस": "ambulance", "पुलिस": "police",
+  "पैसा": "money", "रुपया": "money", "समय": "time", "किताब": "book",
+
+  // Romanized Hindi / Hinglish
+  "namaste": "hello", "pranam": "hello", "namaskar": "hello",
+  "dhanyawad": "thank you", "shukriya": "thank you",
+  "madad": "help", "sahayata": "help",
+  "pani": "water", "paani": "water", "jal": "water",
+  "khana": "food", "khaana": "food", "bhojan": "food",
+  "aspatal": "hospital", "dawa": "medicine", "dawai": "medicine",
+  "ghar": "home", "makaan": "house",
+  "haan": "yes", "ji": "yes",
+  "nahin": "no", "nahi": "no",
+  "aap": "you", "tum": "you",
+  "main": "i", "mera": "my", "meri": "my",
+  "parivar": "family", "parivaar": "family",
+  "dost": "friend", "mitra": "friend",
+  "maa": "mother", "papa": "father",
+  "aaj": "today", "kal": "tomorrow",
+  "subah": "morning", "raat": "night",
+  "theek": "fine", "achha": "good",
+  "kripya": "please", "maaf": "sorry",
+  "kahan": "where", "kya": "what", "kaise": "how",
+  "chahiye": "need", "zaroorat": "need", "zarurat": "need",
+  "dard": "pain", "bimar": "sick", "paise": "money", "paisa": "money",
+};
+
 /**
- * Translate any English text into a sequence of signs + fingerspelling.
+ * Translate any English or Hindi text into a sequence of signs + fingerspelling.
  * - Known words / phrases → sign (verified or prototype)
  * - Unknown words → fingerspelled letter by letter
  * Never invents a sign for an unknown word.
  */
 export function translate(text: string): Step[] {
-  const cleaned = text
+  let raw = text.trim();
+  // Check Hindi mappings
+  for (const [hindi, eng] of Object.entries(HINDI_TO_ISL)) {
+    raw = raw.replace(new RegExp(hindi, "gi"), eng);
+  }
+
+  const cleaned = raw
     .toLowerCase()
     .replace(/[^a-z0-9\s']/g, " ")
     .replace(/'/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    // Normalize common joined-up speech/text phrases before matching.
-    // This lets "thankyou" and "goodmorning" reach their mapped reference clips.
     .replace(/\bthankyou\b/g, "thank you")
     .replace(/\bthanksalot\b/g, "thanks a lot")
     .replace(/\bgoodmorning\b/g, "good morning")
@@ -183,7 +236,6 @@ export function translate(text: string): Step[] {
     .replace(/\biloveyou\b/g, "i love you")
     .replace(/\bpleasehelp\b/g, "please help")
     .replace(/\bneedhelp\b/g, "need help")
-    // “Thank you” already maps to one dictionary clip; avoid replaying a second “you” step.
     .replace(/\bthank you\b/g, "thank");
 
   if (!cleaned) return [];
@@ -191,10 +243,7 @@ export function translate(text: string): Step[] {
   const words = cleaned.split(" ").filter(Boolean);
   const steps: Step[] = [];
 
-  // Queue one clip per mapped word so phrase-library selections can show
-  // multiple available reference videos instead of collapsing to one sign.
   for (const w of words) {
-    // Official clip or validated animation only; otherwise fingerspell.
     const sign = lookupSign(w);
     if (sign) {
       steps.push({ kind: "sign", source: w, sign });

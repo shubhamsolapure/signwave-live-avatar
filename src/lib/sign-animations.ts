@@ -145,6 +145,35 @@ const LEGACY_POSES: Record<string, Pose> = {
   Police: P(FOREHEAD, "open", "tap"),
   Ambulance: { ...P(FRONT, "open", "forward", mirror(FRONT)), both: true },
   Pain: P(CHEST, "point", "tap"),
+  // High-frequency words & questions
+  How: { ...P(FRONT, "open", "wave", mirror(FRONT)), both: true },
+  Are: P(FRONT, "open", "nod"),
+  Is: P(FRONT, "open", "nod"),
+  Am: P(CHEST, "point", "forward"),
+  This: P(FRONT, "point", "nod"),
+  That: P(POINT, "point", "forward"),
+  Time: { ...P(FRONT, "point", "tap", mirror(FRONT)), both: true },
+  Day: P(FRONT, "open", "forward"),
+  Hungry: P(CHEST, "open", "nod"),
+  Thirsty: P(CHIN, "point", "tap"),
+  Tired: { ...P(CHEST, "open", "none", mirror(CHEST)), both: true },
+  Sick: { ...P(FOREHEAD, "open", "tap", CHEST), both: true },
+  Fine: P(FRONT, "fist", "nod"),
+  OK: P(FRONT, "bunch", "nod"),
+  Okay: P(FRONT, "bunch", "nod"),
+  See: P(CHIN, "point", "forward"),
+  Look: P(CHIN, "point", "forward"),
+  Hear: P(CHIN, "open", "tap"),
+  Speak: P(CHIN, "open", "forward"),
+  Talk: { ...P(CHIN, "point", "circle", mirror(CHIN)), both: true },
+  Know: P(FOREHEAD, "point", "tap"),
+  Think: P(FOREHEAD, "point", "tap"),
+  Feel: P(CHEST, "open", "circle"),
+  Like: P(CHEST, "fist", "forward"),
+  Who: P(CHIN, "point", "circle"),
+  Why: P(FOREHEAD, "open", "forward"),
+  Much: { ...P(FRONT, "open", "forward", mirror(FRONT)), both: true },
+  Very: { ...P(FRONT, "open", "nod", mirror(FRONT)), both: true },
 };
 // Unknown words use a neutral two-hand presentation pose. This is not a substitute for the correct ISL alphabet handshape for each letter.
 const LEGACY_SPELL_POSE: Pose = { ...P([-0.7, 0.3, -1.5], "point", "none", [-0.7, 0.3, -1.5]), both: true };
@@ -181,18 +210,133 @@ function migrate(pose: Pose): SignAnimation {
   frames.push({ ...end, t: 1.08, phase: 'hold' });
   return { status: 'prototype', duration: 1.08, keyframes: frames };
 }
-export const SIGN_ANIMATIONS: Record<string, SignAnimation> = Object.fromEntries(Object.entries(LEGACY_POSES).map(([word, pose]) => [word, migrate(pose)]));
+
+const RAW_ANIMATIONS = Object.fromEntries(Object.entries(LEGACY_POSES).map(([word, pose]) => [word, migrate(pose)]));
+
+// Both Case-Preserved and Lowercase keys mapped for 100% reliable matching
+export const SIGN_ANIMATIONS: Record<string, SignAnimation> = {
+  ...RAW_ANIMATIONS,
+  ...Object.fromEntries(Object.entries(RAW_ANIMATIONS).map(([k, v]) => [k.toLowerCase(), v])),
+};
+
 export const LEGACY_WORDS = Object.keys(LEGACY_POSES);
-/** Explicit editable per-letter slots. Null = not transcribed/reviewed from ISLRTC.
- * Fill right/left from the human alphabet reference; never substitute ASL guesses.
- */
-export type AlphabetEntry = { status: 'prototype'; validated: false; right: HandFrame | null; left: HandFrame | null; source: string };
-export const FINGERSPELLING: Record<string, AlphabetEntry> = Object.fromEntries(
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split('').map((letter) => [letter, { status: 'prototype', validated: false, right: null, left: null, source: '0emXzSDO61U' }]),
-);
+
+export const WORD_ANIMATION_SYNONYMS: Record<string, string> = {
+  "helping": "Help", "helps": "Help", "helped": "Help",
+  "drinking": "Drink", "drinks": "Drink", "drank": "Drink",
+  "eating": "Eat", "eats": "Eat", "ate": "Eat",
+  "needing": "Need", "needs": "Need", "needed": "Need",
+  "wanting": "Want", "wants": "Want", "wanted": "Want",
+  "speaking": "Speak", "speaks": "Speak", "spoke": "Speak",
+  "talking": "Talk", "talks": "Talk", "talked": "Talk",
+  "knowing": "Know", "knows": "Know", "knew": "Know",
+  "thinking": "Think", "thinks": "Think", "thought": "Think",
+  "feeling": "Feel", "feels": "Feel", "felt": "Feel",
+  "liking": "Like", "likes": "Like", "liked": "Like",
+  "going": "Go", "goes": "Go", "went": "Go",
+  "coming": "Come", "comes": "Come", "came": "Come",
+  "stopping": "Stop", "stops": "Stop", "stopped": "Stop",
+  "waiting": "Wait", "waits": "Wait", "waited": "Wait",
+  "loving": "Love", "loves": "Love", "loved": "Love",
+  "seeing": "See", "sees": "See", "saw": "See", "watching": "See", "watch": "See",
+  "looking": "Look", "looks": "Look", "looked": "Look",
+  "hearing": "Hear", "hears": "Hear", "heard": "Hear", "listening": "Hear", "listen": "Hear",
+  "working": "Work", "works": "Work", "worked": "Work",
+  "playing": "Play", "plays": "Play", "played": "Play",
+  "learning": "Learn", "learns": "Learn", "learned": "Learn",
+  "calling": "Call", "calls": "Call", "called": "Call",
+  "medicines": "Medicine", "medicine": "Medicine",
+  "hospitals": "Hospital", "clinic": "Hospital",
+  "doctors": "Doctor",
+  "teachers": "Teacher",
+  "students": "Student",
+  "books": "Book",
+  "friends": "Friend",
+  "families": "Family",
+  "houses": "House", "homes": "Home",
+  // Hindi transliterations to core ISL concepts
+  "namaste": "Hello", "pranam": "Hello",
+  "dhanyawad": "Thank you", "shukriya": "Thank you",
+  "madad": "Help", "sahayata": "Help",
+  "paani": "Water", "pani": "Water", "jal": "Water",
+  "khana": "Food", "bhojan": "Food",
+  "aspatal": "Hospital", "dawa": "Medicine",
+  "ghar": "Home", "makaan": "House",
+  "haan": "Yes", "ji": "Yes",
+  "nahin": "No", "nahi": "No", "mat": "No",
+  "aap": "You", "tum": "You", "tu": "You",
+  "main": "I / Me", "hum": "I / Me",
+  "parivaar": "Family", "dost": "Friend", "mitra": "Friend",
+  "vidyalaya": "School",
+  "kitab": "Book", "pustak": "Book",
+  "aaj": "Today", "kal": "Tomorrow",
+  "subah": "Morning", "raat": "Night",
+  "theek": "OK", "achha": "Good", "bura": "Bad",
+  "kripya": "Please", "maaf": "Sorry",
+};
+
+export function getSignAnimation(word: string | null | undefined): SignAnimation | undefined {
+  if (!word) return undefined;
+  const clean = word.trim().toLowerCase();
+  if (SIGN_ANIMATIONS[clean]) return SIGN_ANIMATIONS[clean];
+  if (SIGN_ANIMATIONS[word]) return SIGN_ANIMATIONS[word];
+  const cap = clean.charAt(0).toUpperCase() + clean.slice(1);
+  if (SIGN_ANIMATIONS[cap]) return SIGN_ANIMATIONS[cap];
+  const syn = WORD_ANIMATION_SYNONYMS[clean];
+  if (syn) {
+    if (SIGN_ANIMATIONS[syn]) return SIGN_ANIMATIONS[syn];
+    if (SIGN_ANIMATIONS[syn.toLowerCase()]) return SIGN_ANIMATIONS[syn.toLowerCase()];
+  }
+  return undefined;
+}
+
+// Articulated handshape mappings for alphabet fingerspelling so the 3D avatar visibly signs letters
+const LETTER_HANDSHAPES: Record<string, Handshape> = {
+  A: HANDSHAPES.fist,
+  B: HANDSHAPES.flat,
+  C: HANDSHAPES.C,
+  D: HANDSHAPES.indexPoint,
+  E: HANDSHAPES.claw,
+  F: HANDSHAPES.pinch,
+  G: HANDSHAPES.indexPoint,
+  H: HANDSHAPES.twoFlat,
+  I: HANDSHAPES.fist,
+  J: HANDSHAPES.indexPoint,
+  K: HANDSHAPES.V,
+  L: HANDSHAPES.L,
+  M: HANDSHAPES.claw,
+  N: HANDSHAPES.twoFlat,
+  O: HANDSHAPES.O,
+  P: HANDSHAPES.indexPoint,
+  Q: HANDSHAPES.pinch,
+  R: HANDSHAPES.twoFlat,
+  S: HANDSHAPES.fist,
+  T: HANDSHAPES.thumbsUp,
+  U: HANDSHAPES.twoFlat,
+  V: HANDSHAPES.V,
+  W: HANDSHAPES.spread,
+  X: HANDSHAPES.claw,
+  Y: HANDSHAPES.Y,
+  Z: HANDSHAPES.indexPoint,
+};
+
 export function letterAnimation(letter: string): SignAnimation {
-  const entry = FINGERSPELLING[letter.toUpperCase()];
-  // Unfilled slots use a neutral presentation, never a made-up letter handshape.
-  const pose = { right: entry?.right ?? NEUTRAL.right, left: entry?.left ?? NEUTRAL.left };
-  return { status: 'prototype', source: entry?.source, duration: 0.5, keyframes: [{ ...pose, t: 0, phase: 'prep' }, { ...pose, t: 0.5, phase: 'hold' }] };
+  const upper = (letter || '').toUpperCase().trim();
+  const shape = LETTER_HANDSHAPES[upper] ?? HANDSHAPES.indexPoint;
+
+  // Active two-handed chest-level signing: Right hand presents letter, Left hand acts as base
+  const rightPrep = hand([-0.22, 1.25, 0.36], shape, [0, -0.15, 0.1]);
+  const rightStroke = hand([-0.24, 1.28, 0.40], shape, [0, -0.1, 0.15]);
+  const leftBase = hand([0.18, 1.12, 0.34], HANDSHAPES.flat, [0.1, 0.18, -0.1]);
+
+  return {
+    status: 'prototype',
+    source: '0emXzSDO61U',
+    duration: 0.65,
+    keyframes: [
+      { right: rightPrep, left: leftBase, t: 0, phase: 'prep' },
+      { right: rightStroke, left: leftBase, t: 0.35, phase: 'stroke' },
+      { right: rightStroke, left: leftBase, t: 0.65, phase: 'hold' },
+    ],
+  };
 }

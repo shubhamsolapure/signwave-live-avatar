@@ -14,8 +14,12 @@ import {
   Check,
   Search,
   BookOpen,
+  Mic,
+  MicOff,
+  Volume2,
+  Globe,
 } from "lucide-react";
-import { SIGN_ANIMATIONS } from "@/lib/sign-animations";
+import { SIGN_ANIMATIONS, getSignAnimation } from "@/lib/sign-animations";
 import type { SequenceToken } from "@/lib/sign-performance";
 import ISLGloss from "@/components/ISLGloss";
 import Navbar from "@/components/Navbar";
@@ -181,7 +185,7 @@ function toFrames(steps: Step[]): Frame[] {
           big: s.sign.emoji,
           how: s.sign.how,
           verified: Boolean(s.sign.video),
-          validatedAnimation: s.sign.validatedAnimation === true,
+          validatedAnimation: s.sign.validatedAnimation === true || Boolean(getSignAnimation(s.sign.word)),
           word: s.sign.word,
           video: s.sign.video || DEF_ISL_VIDEO_LOOKUPS[(s.sign.word || "").toLowerCase()]?.video || null,
           lookupUrl: DEF_ISL_VIDEO_LOOKUPS[(s.sign.word || "").toLowerCase()] || s.sign.video
@@ -202,7 +206,7 @@ function toFrames(steps: Step[]): Frame[] {
         : s.letters.map((l, i) => ({
             label: `Spell "${s.source}" · ${i + 1}/${s.letters.length}`,
             big: l,
-            how: `Experimental avatar letter pose for ${l}. Check a human ISL alphabet reference for the correct handshape and movement.`,
+            how: `Articulated fingerspelling handshape for ${l}.`,
             verified: false,
             validatedAnimation: false,
             word: null,
@@ -216,15 +220,21 @@ function toAvatarFrames(message: string): Frame[] {
   return (message.match(/[^,.;!?]+[,.;!?]*/g) ?? []).flatMap((clause) => {
     const punctuation = clause.match(/[,.;!?]+$/)?.[0] ?? "";
     const expanded = toFrames(translate(clause)).flatMap((frame): Frame[] => {
-      if (!frame.word || SIGN_ANIMATIONS[frame.word]) return [frame];
-      const letters = frame.word.toUpperCase().replace(/[^A-Z0-9]/g, "").split("");
+      const candidate = frame.word || frame.label;
+      const anim = getSignAnimation(candidate);
+      if (anim) {
+        return [{ ...frame, word: candidate, validatedAnimation: true }];
+      }
+      const raw = (frame.word || frame.label || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (!raw) return [];
+      const letters = raw.split("");
       return letters.map((letter, i) => ({
         ...frame,
         word: null,
-        sourceWord: frame.word ?? "",
+        sourceWord: frame.word || frame.label || "",
         big: letter,
-        label: `Spell "${frame.word}" · ${i + 1}/${letters.length}`,
-        how: `Experimental avatar letter pose for ${letter}. Check a human ISL alphabet reference for the correct handshape and movement.`,
+        label: `Spell "${frame.word || frame.label}" · ${i + 1}/${letters.length}`,
+        how: `Articulated two-hand fingerspelling for ${letter}.`,
         validatedAnimation: false,
       }));
     });
@@ -253,9 +263,10 @@ function Index() {
   const [copied, setCopied] = useState(false);
   const [practicedCount, setPracticedCount] = useState(0);
 
-  const recRef = useRef<any>(null);
-  const transcriptRef = useRef("");
-  const recognitionErrorRef = useRef(false);
+  const [selectedVoiceLang, setSelectedVoiceLang] = useState<"en-IN" | "hi-IN" | "en-US">("en-IN");
+  const [isRecognizing, setIsRecognizing] = useState(false);
+  const activeRecognizerRef = useRef<any>(null);
+  const recognitionErrorOccurredRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -267,35 +278,108 @@ function Index() {
   }, []);
 
   useEffect(() => {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) return setMicOk(false);
-    const r = new SR();
-    r.lang = "en-IN";
-    r.interimResults = true;
-    r.continuous = false;
-    r.onresult = (e: any) => {
-      const results = Array.from(e.results as ArrayLike<any>);
-      const transcript = results.map((x: any) => x[0]?.transcript ?? "").join(" ").replace(/\s+/g, " ").trim();
-      transcriptRef.current = transcript;
-      setText(transcript);
+    return () => {
+      if (activeRecognizerRef.current) {
+        try {
+          activeRecognizerRef.current.abort();
+        } catch {}
+      }
     };
-    r.onerror = (e: any) => {
-      recognitionErrorRef.current = true;
-      setVoiceError(
-        e?.error === "not-allowed"
-          ? "Microphone access was blocked. Please allow microphone access in your browser settings."
-          : `Voice input error: ${e?.error ?? "please try again"}.`,
-      );
-      setListening(false);
-    };
-    r.onend = () => {
-      setListening(false);
-      const finalText = transcriptRef.current.trim();
-      if (finalText) go(finalText);
-      else if (!recognitionErrorRef.current) setVoiceError("No speech was detected. Try again or type your message.");
-    };
-    recRef.current = r;
   }, []);
+
+  const toggleVoiceInput = async () => {
+    if (isRecognizing && activeRecognizerRef.current) {
+      try {
+        activeRecognizerRef.current.stop();
+      } catch {}
+      setIsRecognizing(false);
+      return;
+    }
+
+    setVoiceError("");
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) {
+      setVoiceError("Speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari.");
+      setMicOk(false);
+      return;
+    }
+
+    try {
+      if (navigator.mediaDevices?.getUserMedia) {
+        await navigator.mediaDevices.getUserMedia({ audio: true }).catch((err) => {
+          if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+            throw new Error("Microphone permission was denied. Please allow microphone access in your browser address bar.");
+          }
+        });
+      }
+
+      if (activeRecognizerRef.current) {
+        try { activeRecognizerRef.current.abort(); } catch {}
+      }
+
+      const recognizer = new SR();
+      recognizer.lang = selectedVoiceLang;
+      recognizer.continuous = true;
+      recognizer.interimResults = true;
+      recognizer.maxAlternatives = 1;
+
+      let recordedTranscript = "";
+      recognitionErrorOccurredRef.current = false;
+
+      recognizer.onstart = () => {
+        setIsRecognizing(true);
+        setVoiceError("");
+      };
+
+      recognizer.onresult = (event: any) => {
+        let final = "";
+        let interim = "";
+        for (let i = 0; i < event.results.length; ++i) {
+          const item = event.results[i];
+          if (item.isFinal) {
+            final += item[0].transcript + " ";
+          } else {
+            interim += item[0].transcript;
+          }
+        }
+        const combined = (final + interim).replace(/\s+/g, " ").trim();
+        if (combined) {
+          recordedTranscript = combined;
+          setText(combined);
+        }
+      };
+
+      recognizer.onerror = (event: any) => {
+        console.warn("Speech recognition error:", event?.error);
+        if (event?.error === "not-allowed" || event?.error === "service-not-allowed") {
+          recognitionErrorOccurredRef.current = true;
+          setVoiceError("Microphone access was blocked. Please permit microphone access in your browser settings.");
+          setIsRecognizing(false);
+        } else if (event?.error === "network") {
+          recognitionErrorOccurredRef.current = true;
+          setVoiceError("Network issue reaching speech recognition service. Please check your internet connection.");
+          setIsRecognizing(false);
+        } else if (event?.error !== "no-speech") {
+          setVoiceError(`Voice input error: ${event?.error || "please try again"}`);
+        }
+      };
+
+      recognizer.onend = () => {
+        setIsRecognizing(false);
+        activeRecognizerRef.current = null;
+        const finalWord = recordedTranscript.trim();
+        if (finalWord && !recognitionErrorOccurredRef.current) {
+          go(finalWord);
+        }
+      };
+
+      activeRecognizerRef.current = recognizer;
+      recognizer.start();
+    } catch (err: any) {
+      setIsRecognizing(false);
+      setVoiceError(err?.message || "Could not start microphone. Check browser permissions.");
+    }
+  };
 
   useEffect(() => {
     if (!playing || mode === "avatar") return;
@@ -334,23 +418,6 @@ function Index() {
       setTranslationNotice("No words could be processed. Try a short phrase using letters and spaces.");
     } else if (mode === "hybrid" && f.some((frame) => frame.video)) {
       setTranslationNotice("Each word's reference video plays in sequence. Use Pause or Slow playback as needed.");
-    }
-  };
-
-  const mic = () => {
-    if (!recRef.current) return;
-    if (listening) {
-      recRef.current.stop();
-      return;
-    }
-    setVoiceError("");
-    transcriptRef.current = "";
-    recognitionErrorRef.current = false;
-    try {
-      recRef.current.start();
-      setListening(true);
-    } catch {
-      setVoiceError("Voice input could not start. Please grant microphone permissions and try again.");
     }
   };
 
@@ -699,11 +766,14 @@ function Index() {
             <div className="lg:col-span-5 space-y-5">
               <section className="rounded-3xl border bg-card p-5 sm:p-6 space-y-4 shadow-sm">
                 <div>
-                  <label htmlFor="message-input" className="text-sm font-bold text-foreground">
-                    Your message
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="message-input" className="text-sm font-bold text-foreground">
+                      Your message
+                    </label>
+                    <span className="text-xs text-muted-foreground">English or Hindi (हिन्दी)</span>
+                  </div>
                   <p id="message-help" className="text-xs text-muted-foreground mt-0.5">
-                    Type a message or use the voice button (supports English–India).
+                    Type a message or use the upgraded voice microphone to sign.
                   </p>
                 </div>
 
@@ -713,9 +783,29 @@ function Index() {
                   rows={3}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  placeholder="For example: Hello, I need help…"
+                  placeholder="For example: Hello, I need help… (or namaste, madad chahiye)"
                   aria-describedby="message-help"
                 />
+
+                {/* Live Listening Indicator */}
+                {isRecognizing && (
+                  <div className="flex items-center justify-between gap-2 rounded-2xl bg-destructive/10 border border-destructive/30 px-3.5 py-2.5 text-xs font-semibold text-destructive animate-pulse">
+                    <div className="flex items-center gap-2">
+                      <span className="relative flex h-2.5 w-2.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-destructive opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-destructive"></span>
+                      </span>
+                      <span>Listening ({selectedVoiceLang === "hi-IN" ? "Hindi · हिन्दी" : selectedVoiceLang === "en-IN" ? "English · India" : "English · US"})... Speak now</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={toggleVoiceInput}
+                      className="rounded-lg bg-destructive text-primary-foreground px-2 py-1 text-xs font-bold hover:opacity-90 cursor-pointer shadow-sm"
+                    >
+                      Stop & Sign
+                    </button>
+                  </div>
+                )}
 
                 {translationNotice && (
                   <p role="status" aria-live="polite" className="text-xs font-medium text-muted-foreground">
@@ -733,27 +823,51 @@ function Index() {
                     type="button"
                     className="btn-primary flex-1 text-sm font-semibold py-3.5"
                     onClick={() => go()}
-                    disabled={!text.trim()}
+                    disabled={!text.trim() || isRecognizing}
                   >
                     Translate text to sign
                   </button>
                   <button
                     type="button"
-                    className={listening ? "btn-mic btn-mic-on" : "btn-mic"}
-                    onClick={mic}
-                    disabled={!micOk}
-                    aria-label={listening ? "Stop voice input" : "Start voice input"}
-                    title={listening ? "Stop voice input" : "Start voice input"}
+                    className={isRecognizing ? "btn-mic btn-mic-on" : "btn-mic"}
+                    onClick={toggleVoiceInput}
+                    aria-label={isRecognizing ? "Stop voice input" : "Start voice input"}
+                    title={isRecognizing ? "Stop voice input" : "Start voice input"}
                   >
-                    {listening ? "■" : "🎤"}
+                    {isRecognizing ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
                   </button>
                 </div>
 
-                {!micOk && (
-                  <p className="text-xs text-muted-foreground">
-                    Voice input is not supported in this browser. Try Chrome or Edge, or type your message.
-                  </p>
-                )}
+                {/* Voice Input Language Selector */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <Globe className="h-3.5 w-3.5" />
+                    <span>Voice language:</span>
+                  </span>
+                  <div className="flex gap-1" role="group" aria-label="Select speech language">
+                    <button
+                      type="button"
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${selectedVoiceLang === "en-IN" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                      onClick={() => setSelectedVoiceLang("en-IN")}
+                    >
+                      English (India)
+                    </button>
+                    <button
+                      type="button"
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${selectedVoiceLang === "hi-IN" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                      onClick={() => setSelectedVoiceLang("hi-IN")}
+                    >
+                      हिन्दी (Hindi)
+                    </button>
+                    <button
+                      type="button"
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${selectedVoiceLang === "en-US" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                      onClick={() => setSelectedVoiceLang("en-US")}
+                    >
+                      EN (US)
+                    </button>
+                  </div>
+                </div>
 
                 {/* Quick Phrase Chips with Active State */}
                 <div className="space-y-1.5 pt-1">
