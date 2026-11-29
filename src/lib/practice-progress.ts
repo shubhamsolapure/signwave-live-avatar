@@ -7,7 +7,7 @@ export function getLocalDateKey(date: Date = new Date()): string {
 }
 
 export function getPreviousDateKey(dateKey: string): string {
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dateKey);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
   if (!match) throw new Error("Expected a local date in YYYY-MM-DD format.");
 
   const [, year, month, day] = match;
