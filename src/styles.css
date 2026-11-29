@@ -65,6 +65,14 @@
 }
 
 :root {
+  --signer-stage: #122b32;
+  --signer-floor: #203e45;
+  --signer-fill: #c4e2ed;
+  --signer-warm: #ffe2c3;
+  --signer-hair: #24170f;
+  --signer-shirt: #477b80;
+  --signer-trousers: #263442;
+  --signer-shoes: #20252b;
   --radius: 0.625rem;
   --background: oklch(0.97 0.02 80);
   --foreground: oklch(0.22 0.03 40);

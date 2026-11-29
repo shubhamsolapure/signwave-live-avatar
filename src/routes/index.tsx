@@ -1,6 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ClientOnly } from "@tanstack/react-router";
+import { Button } from '@/components/ui/button';
+import { ChevronLeft, ChevronRight, Play, Pause, RotateCcw } from 'lucide-react';
+import { SIGN_ANIMATIONS } from '@/lib/sign-animations';
+import type { SequenceToken } from '@/lib/sign-performance';
 import ISLGloss from "@/components/ISLGloss";
 const Signer3D = lazy(() => import("@/components/Signer3D"));
 import { translate, APPROVED_SIGNS, ISLRTC_ALPHABET_VIDEO, type Step } from "@/lib/isl";
@@ -134,7 +138,7 @@ const DEF_ISL_VIDEO_LOOKUPS: Record<string, { label: string; video: string }> = 
   "apply": { label: "Make Sentences With These Action Verbs · Deaf Enabled Foundation", video: "38tk8mtAUA8" },
 };
 
-type Frame = { label: string; big: string; how: string; verified: boolean; validatedAnimation: boolean; word: string | null; video: string | null; lookupUrl: string | null };
+type Frame = { punctuation?: string; sourceWord?: string; label: string; big: string; how: string; verified: boolean; validatedAnimation: boolean; word: string | null; video: string | null; lookupUrl: string | null };
 
 function toFrames(steps: Step[]): Frame[] {
   return steps.flatMap((s): Frame[] =>
@@ -165,9 +169,28 @@ function toFrames(steps: Step[]): Frame[] {
   );
 }
 
+// Avatar-only expansion preserves punctuation and never invents an animation for an unmapped word.
+function toAvatarFrames(message: string): Frame[] {
+  return (message.match(/[^,.;!?]+[,.;!?]*/g) ?? []).flatMap((clause) => {
+    const punctuation = clause.match(/[,.;!?]+$/)?.[0] ?? '';
+    const expanded = toFrames(translate(clause)).flatMap((frame): Frame[] => {
+      if (!frame.word || SIGN_ANIMATIONS[frame.word]) return [frame];
+      const letters = frame.word.toUpperCase().replace(/[^A-Z0-9]/g, '').split('');
+      return letters.map((letter, i) => ({ ...frame, word: null, sourceWord: frame.word ?? '', big: letter,
+        label: `Spell "${frame.word}" · ${i + 1}/${letters.length}`,
+        how: `Experimental avatar letter pose for ${letter}. Check a human ISL alphabet reference for the correct handshape and movement.`, validatedAnimation: false }));
+    });
+    const last = expanded[expanded.length - 1];
+    if (last) last.punctuation = punctuation;
+    return expanded;
+  });
+}
+
 function Index() {
   const [text, setText] = useState("");
   const [frames, setFrames] = useState<Frame[]>([]);
+  const [avatarFrames, setAvatarFrames] = useState<Frame[]>([]);
+  const [avatarRevision, setAvatarRevision] = useState(0);
   const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [listening, setListening] = useState(false);
@@ -211,7 +234,7 @@ function Index() {
   }, []);
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || mode === "avatar") return;
     if (idx >= frames.length - 1) return setPlaying(false);
     const isClip = mode === "hybrid" && !!frames[idx]?.video && !frames[idx]?.validatedAnimation;
     // Official clips advance the moment YouTube reports "ended"; the timer is only a safety net.
@@ -232,6 +255,8 @@ function Index() {
     setTranslationNotice("");
     const f = toFrames(translate(t));
     setFrames(f);
+    setAvatarFrames(toAvatarFrames(t));
+    setAvatarRevision((r) => r + 1);
     setIdx(0);
     setPlaying(f.length > 0);
     if (!t.trim()) {
@@ -257,7 +282,11 @@ function Index() {
     }
   };
 
-  const cur = frames[idx];
+  const displayFrames = mode === 'avatar' ? avatarFrames : frames;
+  const cur = displayFrames[idx];
+  const avatarSequence = useMemo<SequenceToken[]>(() => avatarFrames.map((f) => ({ word: f.word, letter: f.word ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord })), [avatarFrames]);
+  const seek = (index: number, play = false) => { setIdx(index); setPlaying(play); setAvatarRevision((r) => r + 1); };
+  const changeMode = (next: 'avatar' | 'hybrid') => { setMode(next); setIdx(0); setAvatarRevision((r) => r + 1); };
   const quick = ["Hello", "Thank you", "I need help", "Where is the hospital?"];
   const phraseGroups = [
     { title: "Greetings & introductions", items: ["Hello", "Good morning", "Good night", "What is your name?", "My name is Rahul", "Nice to meet you", "How are you?", "I am happy", "Thank you", "You are my friend"] },
@@ -291,8 +320,8 @@ function Index() {
         </header>
 
         <div className="mode-toggle" role="group" aria-label="Choose sign display mode">
-          <button className={mode === "avatar" ? "mode-on" : "mode-off"} onClick={() => setMode("avatar")}>3D Avatar (experimental)</button>
-          <button className={mode === "hybrid" ? "mode-on" : "mode-off"} onClick={() => setMode("hybrid")}>Official video reference</button>
+          <button className={mode === "avatar" ? "mode-on" : "mode-off"} onClick={() => changeMode("avatar")}>3D Avatar (experimental)</button>
+          <button className={mode === "hybrid" ? "mode-on" : "mode-off"} onClick={() => changeMode("hybrid")}>Official video reference</button>
         </div>
         <div className="avatar-frame">
           {mode === "hybrid" && !cur?.validatedAnimation ? (
@@ -335,7 +364,8 @@ function Index() {
           ) : (
           <ClientOnly fallback={null}>
             <Suspense fallback={<div className="grid h-full place-items-center p-6 text-center text-muted-foreground">Loading 3D avatar…</div>}>
-              <Signer3D word={cur?.word ?? null} spelling={!!cur && !cur.word} letter={cur?.big} />
+              <Signer3D sequence={avatarSequence} position={idx} revision={avatarRevision} playing={mode === 'avatar' && playing} speed={slowPlayback ? 1 / 1.8 : 1}
+                onSignStart={setIdx} onSignComplete={() => {}} onSequenceComplete={() => setPlaying(false)} />
             </Suspense>
           </ClientOnly>
           )}
@@ -351,7 +381,7 @@ function Index() {
               {mode === "avatar" && cur.video && (
                 <button
                   className="btn-primary mt-2"
-                  onClick={() => setMode("hybrid")}
+                  onClick={() => changeMode("hybrid")}
                   aria-label={`Watch official ISLRTC reference for ${cur.label}`}
                 >
                   Watch official ISL reference for “{cur.label}” ↗
@@ -369,11 +399,11 @@ function Index() {
                 </a>
               )}
               <div className="flex w-full items-center gap-2 pt-2">
-                <button className="btn-ghost" onClick={() => { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }} aria-label="Previous">‹</button>
-                <div className="h-2 flex-1 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary transition-all" style={{ width: `${((idx + 1) / frames.length) * 100}%` }} /></div>
-                <button className="btn-ghost" onClick={() => { setPlaying(false); setIdx((i) => Math.min(frames.length - 1, i + 1)); }} aria-label="Next">›</button>
-                <button className="btn-ghost" onClick={() => { if (idx >= frames.length - 1) setIdx(0); setPlaying(!playing); }} aria-label={playing ? "Pause" : "Play"}>{playing ? "❚❚" : "▶"}</button>
-                <button className="btn-ghost" onClick={() => { setIdx(0); setPlaying(true); }} aria-label="Play again">↻</button>
+                <Button variant="outline" size="icon" onClick={() => seek(Math.max(0, idx - 1))} aria-label="Previous" title="Previous"><ChevronLeft /></Button>
+                <div role="progressbar" aria-label="Sequence progress" aria-valuemin={0} aria-valuemax={displayFrames.length} aria-valuenow={idx + 1} className="h-2 flex-1 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary transition-all" style={{ width: `${((idx + 1) / displayFrames.length) * 100}%` }} /></div>
+                <Button variant="outline" size="icon" onClick={() => seek(Math.min(displayFrames.length - 1, idx + 1))} aria-label="Next" title="Next"><ChevronRight /></Button>
+                <Button variant="outline" size="icon" onClick={() => { if (idx >= displayFrames.length - 1 && !playing) seek(0, true); else setPlaying(!playing); }} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause' : 'Play'}>{playing ? <Pause /> : <Play />}</Button>
+                <Button variant="outline" size="icon" onClick={() => seek(0, true)} aria-label="Play again" title="Play again"><RotateCcw /></Button>
               </div>
             </>
           ) : (
