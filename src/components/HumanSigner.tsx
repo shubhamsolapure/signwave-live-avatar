@@ -44,15 +44,15 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
 
         const sources = Array.isArray(o.material) ? o.material : [o.material];
         const styled = sources.map((mat) => {
-          const name = `${o.name} ${mat.name}`.toLowerCase().replace(/[_-]+/g, ' ').replace(/\\s+/g, ' ');
-          if (/\\b(?:headwear|hat|cap)\\b/.test(name)) o.visible = false;
+          const name = `${o.name} ${mat.name}`.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+          if (/\b(?:headwear|hat|cap)\b/.test(name)) o.visible = false;
           if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
 
-          const isHair = /hair|scalp|eyebrow|\\bbrow\\b|beard|moustache|mustache/.test(name);
-          const isShirt = /\\b(?:outfit )?top\\b|\\b(?:t[ -]?shirt|shirt|tee|hoodie|sweater|jacket)\\b|upper(?: body| clothing)?/.test(name);
-          const isTrousers = /\\b(?:outfit )?bottom\\b|\\b(?:trouser|pants?|jeans?|shorts|legwear)\\b|lower(?: body| clothing)?/.test(name);
+          const isHair = /hair|scalp|eyebrow|\bbrow\b|beard|moustache|mustache/.test(name);
+          const isShirt = /\b(?:outfit )?top\b|\b(?:t[ -]?shirt|shirt|tee|hoodie|sweater|jacket)\b|upper(?: body| clothing)?/.test(name);
+          const isTrousers = /\b(?:outfit )?bottom\b|\b(?:trouser|pants?|jeans?|shorts|legwear)\b|lower(?: body| clothing)?/.test(name);
           const isShoes = /footwear|shoes?|sneakers?|boots?/.test(name);
-          const isGenericGarment = /\\b(?:outfit|clothing|cloth|garment|apparel|fabric)\\b/.test(name);
+          const isGenericGarment = /\b(?:outfit|clothing|cloth|garment|apparel|fabric)\b/.test(name);
 
           const color = isHair ? colors.hair
             : isShirt ? colors.shirt
