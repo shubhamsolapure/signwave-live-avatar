@@ -267,6 +267,7 @@ function Index() {
   const [isRecognizing, setIsRecognizing] = useState(false);
   const activeRecognizerRef = useRef<any>(null);
   const recognitionErrorOccurredRef = useRef(false);
+  const recognitionPendingRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -279,42 +280,72 @@ function Index() {
 
   useEffect(() => {
     return () => {
-      if (activeRecognizerRef.current) {
+      // Clear the ref before aborting so late browser events cannot update state
+      // after this page has unmounted.
+      const recognizer = activeRecognizerRef.current;
+      activeRecognizerRef.current = null;
+      recognitionPendingRef.current = false;
+      if (recognizer) {
         try {
-          activeRecognizerRef.current.abort();
+          recognizer.abort();
         } catch {}
       }
     };
   }, []);
 
   const toggleVoiceInput = async () => {
-    if (isRecognizing && activeRecognizerRef.current) {
+    // Stop or cancel the active recognizer before starting another one.
+    if (activeRecognizerRef.current) {
+      const current = activeRecognizerRef.current;
       try {
-        activeRecognizerRef.current.stop();
+        if (isRecognizing) current.stop();
+        else current.abort();
       } catch {}
       setIsRecognizing(false);
       return;
     }
 
+    // A permission prompt can take several seconds. Prevent double-clicks from
+    // creating overlapping SpeechRecognition instances while it is pending.
+    if (recognitionPendingRef.current) return;
+
     setVoiceError("");
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) {
-      setVoiceError("Speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari.");
+      setVoiceError("Speech recognition is not supported in this browser. Please use Chrome or Edge on the live HTTPS website.");
       setMicOk(false);
       return;
     }
 
+    recognitionPendingRef.current = true;
+    let permissionStream: MediaStream | null = null;
+
     try {
       if (navigator.mediaDevices?.getUserMedia) {
-        await navigator.mediaDevices.getUserMedia({ audio: true }).catch((err) => {
-          if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
-            throw new Error("Microphone permission was denied. Please allow microphone access in your browser address bar.");
+        try {
+          permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          // This request checks permission only. SpeechRecognition manages its
+          // own audio input, so release this temporary stream immediately.
+          permissionStream.getTracks().forEach((track) => track.stop());
+          permissionStream = null;
+        } catch (err: any) {
+          if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError" || err?.name === "SecurityError") {
+            throw new Error("Microphone access was denied. Allow microphone permission for this site in Chrome, then try again.");
           }
-        });
+          if (err?.name === "NotFoundError" || err?.name === "DevicesNotFoundError") {
+            throw new Error("No microphone was found. Connect or enable a microphone, then try again.");
+          }
+          if (err?.name === "NotReadableError" || err?.name === "TrackStartError") {
+            throw new Error("The microphone is already in use by another application. Close that application and try again.");
+          }
+          throw err;
+        }
       }
 
+      // Discard any stale instance before creating a fresh recognizer.
       if (activeRecognizerRef.current) {
         try { activeRecognizerRef.current.abort(); } catch {}
+        activeRecognizerRef.current = null;
       }
 
       const recognizer = new SR();
@@ -327,6 +358,7 @@ function Index() {
       recognitionErrorOccurredRef.current = false;
 
       recognizer.onstart = () => {
+        recognitionPendingRef.current = false;
         setIsRecognizing(true);
         setVoiceError("");
       };
@@ -342,31 +374,41 @@ function Index() {
             interim += item[0].transcript;
           }
         }
-        const combined = (final + interim).replace(/\s+/g, " ").trim();
-        if (combined) {
-          recordedTranscript = combined;
-          setText(combined);
-        }
+
+        const finalText = final.replace(/\s+/g, " ").trim();
+        const combined = (finalText + " " + interim).replace(/\s+/g, " ").trim();
+        // Only submit confirmed final speech. Interim text is shown live but is
+        // not silently translated if the recognition service ends unexpectedly.
+        if (finalText) recordedTranscript = finalText;
+        if (combined) setText(combined);
       };
 
       recognizer.onerror = (event: any) => {
         console.warn("Speech recognition error:", event?.error);
         if (event?.error === "not-allowed" || event?.error === "service-not-allowed") {
           recognitionErrorOccurredRef.current = true;
-          setVoiceError("Microphone access was blocked. Please permit microphone access in your browser settings.");
+          setVoiceError("Microphone access was blocked. Allow microphone permission in your browser settings.");
           setIsRecognizing(false);
         } else if (event?.error === "network") {
           recognitionErrorOccurredRef.current = true;
-          setVoiceError("Network issue reaching speech recognition service. Please check your internet connection.");
+          setVoiceError("The browser speech service could not be reached. Check your internet connection and try again.");
           setIsRecognizing(false);
-        } else if (event?.error !== "no-speech") {
+        } else if (event?.error === "audio-capture") {
+          recognitionErrorOccurredRef.current = true;
+          setVoiceError("No usable microphone input was detected. Check your microphone connection.");
+          setIsRecognizing(false);
+        } else if (event?.error !== "no-speech" && event?.error !== "aborted") {
           setVoiceError(`Voice input error: ${event?.error || "please try again"}`);
         }
       };
 
       recognizer.onend = () => {
-        setIsRecognizing(false);
+        recognitionPendingRef.current = false;
+        // Ignore events from an instance that has already been replaced or
+        // cancelled by unmount cleanup.
+        if (activeRecognizerRef.current !== recognizer) return;
         activeRecognizerRef.current = null;
+        setIsRecognizing(false);
         const finalWord = recordedTranscript.trim();
         if (finalWord && !recognitionErrorOccurredRef.current) {
           go(finalWord);
@@ -376,8 +418,13 @@ function Index() {
       activeRecognizerRef.current = recognizer;
       recognizer.start();
     } catch (err: any) {
+      if (permissionStream) {
+        permissionStream.getTracks().forEach((track) => track.stop());
+      }
+      recognitionPendingRef.current = false;
+      activeRecognizerRef.current = null;
       setIsRecognizing(false);
-      setVoiceError(err?.message || "Could not start microphone. Check browser permissions.");
+      setVoiceError(err?.message || "Could not start the microphone. Check browser permissions and try again.");
     }
   };
 
@@ -421,11 +468,18 @@ function Index() {
     }
   };
 
-  const copyMessage = () => {
+  const copyMessage = async () => {
     if (!text) return;
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard access is unavailable in this browser.");
+      }
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setTranslationNotice("Clipboard access was blocked. Select the original message and copy it manually.");
+    }
   };
 
   const displayFrames = mode === "avatar" ? avatarFrames : frames;
