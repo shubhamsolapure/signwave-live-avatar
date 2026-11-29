@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import type { ErrorInfo, ReactNode } from "react";
 import { ClientOnly } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import {
@@ -242,6 +243,43 @@ function toAvatarFrames(message: string): Frame[] {
     if (last) last.punctuation = punctuation;
     return expanded;
   });
+}
+
+class Signer3DErrorBoundary extends Component<
+  { children: ReactNode; onUseVideos: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    // Keep a GLB/WebGL failure inside the avatar panel rather than replacing
+    // the entire translator with the root application error screen.
+    console.error("SignWave 3D avatar failed", error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="grid h-full w-full place-items-center p-6 text-center" role="alert">
+          <div className="max-w-sm space-y-3">
+            <span className="text-4xl" aria-hidden="true">🤟</span>
+            <p className="font-semibold text-foreground">The 3D avatar could not load on this device.</p>
+            <p className="text-sm text-muted-foreground">
+              Your text translator and original video-reference mode are still available.
+            </p>
+            <button type="button" className="chip" onClick={this.props.onUseVideos}>
+              Use official video references
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 function Index() {
@@ -653,18 +691,20 @@ function Index() {
                   )
                 ) : (
                   <ClientOnly fallback={null}>
-                    <Suspense fallback={<div className="grid h-full place-items-center p-6 text-center text-muted-foreground">Loading 3D avatar…</div>}>
-                      <Signer3D
-                        sequence={avatarSequence}
-                        position={idx}
-                        revision={avatarRevision}
-                        playing={mode === "avatar" && playing}
-                        speed={slowPlayback ? 1 / 1.8 : 1}
-                        onSignStart={setIdx}
-                        onSignComplete={() => {}}
-                        onSequenceComplete={() => setPlaying(false)}
-                      />
-                    </Suspense>
+                    <Signer3DErrorBoundary onUseVideos={() => changeMode("hybrid")}>
+                      <Suspense fallback={<div className="grid h-full place-items-center p-6 text-center text-muted-foreground">Loading 3D avatar…</div>}>
+                        <Signer3D
+                          sequence={avatarSequence}
+                          position={idx}
+                          revision={avatarRevision}
+                          playing={mode === "avatar" && playing}
+                          speed={slowPlayback ? 1 / 1.8 : 1}
+                          onSignStart={setIdx}
+                          onSignComplete={() => {}}
+                          onSequenceComplete={() => setPlaying(false)}
+                        />
+                      </Suspense>
+                    </Signer3DErrorBoundary>
                   </ClientOnly>
                 )}
                 {mode === "avatar" && cur && !cur.word && <span className="avatar-letter">{cur.big}</span>}
