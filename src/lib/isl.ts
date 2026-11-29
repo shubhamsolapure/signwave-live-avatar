@@ -43,7 +43,7 @@ export function splitIntoDisplayLetters(value: string): string[] {
     return Array.from(segmenter.segment(normalized), (part) => part.segment);
   }
 
-  return normalized.match(/\\P{M}\\p{M}*(?:\\u200D\\p{M}*\\P{M}\\p{M}*)*/gu)
+  return normalized.match(/\P{M}\p{M}*(?:(?:\u094D|\u09CD|\u0D4D|\u0B4D|\u0BCD)\p{M}*\P{M}\p{M}*)*/gu)
     ?? Array.from(normalized);
 }
 
