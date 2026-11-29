@@ -339,12 +339,16 @@ function Index() {
   const activeRecognizerRef = useRef<any>(null);
   const recognitionErrorOccurredRef = useRef(false);
   const recognitionPendingRef = useRef(false);
+  const manualStopRecognizerRef = useRef<any>(null);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem("signwave_practiced_signs");
       if (saved) {
-        setPracticedCount(JSON.parse(saved).length);
+        const parsed: unknown = JSON.parse(saved);
+        setPracticedCount(
+          Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string").length : 0,
+        );
       }
     } catch {}
   }, []);
@@ -356,6 +360,7 @@ function Index() {
       const recognizer = activeRecognizerRef.current;
       activeRecognizerRef.current = null;
       recognitionPendingRef.current = false;
+      manualStopRecognizerRef.current = null;
       if (recognizer) {
         try {
           recognizer.abort();
@@ -369,9 +374,18 @@ function Index() {
     if (activeRecognizerRef.current) {
       const current = activeRecognizerRef.current;
       try {
-        if (isRecognizing) current.stop();
-        else current.abort();
-      } catch {}
+        if (isRecognizing) {
+          // A deliberate Stop & Sign should use the exact transcript currently
+          // visible in the input, including the browser's latest interim words.
+          manualStopRecognizerRef.current = current;
+          current.stop();
+        } else {
+          if (manualStopRecognizerRef.current === current) manualStopRecognizerRef.current = null;
+          current.abort();
+        }
+      } catch {
+        if (manualStopRecognizerRef.current === current) manualStopRecognizerRef.current = null;
+      }
       setIsRecognizing(false);
       return;
     }
@@ -426,6 +440,7 @@ function Index() {
       recognizer.maxAlternatives = 1;
 
       let recordedTranscript = "";
+      let latestTranscript = "";
       recognitionErrorOccurredRef.current = false;
 
       recognizer.onstart = () => {
@@ -451,7 +466,10 @@ function Index() {
         // Only submit confirmed final speech. Interim text is shown live but is
         // not silently translated if the recognition service ends unexpectedly.
         if (finalText) recordedTranscript = finalText;
-        if (combined) setText(combined);
+        if (combined) {
+          latestTranscript = combined;
+          setText(combined);
+        }
       };
 
       recognizer.onerror = (event: any) => {
@@ -479,13 +497,17 @@ function Index() {
         // cancelled by unmount cleanup.
         if (activeRecognizerRef.current !== recognizer) return;
         activeRecognizerRef.current = null;
+        const wasManualStop = manualStopRecognizerRef.current === recognizer;
+        if (wasManualStop) manualStopRecognizerRef.current = null;
         setIsRecognizing(false);
         const finalWord = recordedTranscript.trim();
-        if (finalWord && !recognitionErrorOccurredRef.current) {
-          go(finalWord);
+        const transcript = wasManualStop ? (latestTranscript.trim() || finalWord) : finalWord;
+        if (transcript && !recognitionErrorOccurredRef.current) {
+          go(transcript);
         }
       };
 
+      manualStopRecognizerRef.current = null;
       activeRecognizerRef.current = recognizer;
       recognizer.start();
     } catch (err: any) {
@@ -494,6 +516,7 @@ function Index() {
       }
       recognitionPendingRef.current = false;
       activeRecognizerRef.current = null;
+      manualStopRecognizerRef.current = null;
       setIsRecognizing(false);
       setVoiceError(err?.message || "Could not start the microphone. Check browser permissions and try again.");
     }
@@ -503,15 +526,22 @@ function Index() {
     if (!playing || mode === "avatar") return;
     if (idx >= frames.length - 1) return setPlaying(false);
     const isClip = mode === "hybrid" && !!frames[idx]?.video && !frames[idx]?.validatedAnimation;
+    // YouTube clips have different durations. Use their ended event when
+    // available and keep a generous timeout only as a fallback for blocked
+    // player messages; never skip a clip after a short fixed 15-second window.
     const t = setTimeout(
       () => setIdx((i) => i + 1),
-      (isClip ? 15000 : frames[idx]?.verified ? 2200 : 1100) * (slowPlayback ? 1.8 : 1),
+      (isClip ? 60000 : frames[idx]?.verified ? 2200 : 1100) * (slowPlayback ? 1.8 : 1),
     );
     const onMsg = (e: MessageEvent) => {
-      if (!isClip || typeof e.data !== "string" || !e.origin.includes("youtube")) return;
+      const trustedYouTubeOrigin =
+        e.origin === "https://www.youtube-nocookie.com" || e.origin === "https://www.youtube.com";
+      if (!isClip || typeof e.data !== "string" || !trustedYouTubeOrigin) return;
       try {
         const d = JSON.parse(e.data);
-        if (d?.info?.playerState === 0 || (d?.event === "onStateChange" && d?.info === 0)) setIdx((i) => i + 1);
+        const playerState = d?.event === "onStateChange" ? d.info : d?.info?.playerState;
+        if (playerState === 0) setIdx((i) => i + 1);
+        else if (playerState === 2) setPlaying(false);
       } catch {}
     };
     window.addEventListener("message", onMsg);
@@ -602,7 +632,8 @@ function Index() {
     return "Fingerspelling · two-hand alphabet";
   })();
 
-  const currentActiveWord = cur?.word || (cur?.label ? cur.label.replace(/^Spell ["“]|["”] ·.*$/g, "") : null);
+  const currentActiveWord =
+    cur?.sourceWord || cur?.word || (cur?.label ? cur.label.replace(/^Spell ["“]|["”] ·.*$/g, "") : null);
 
   return (
     <div className="min-h-screen bg-background text-foreground transition-colors flex flex-col">
@@ -1042,6 +1073,7 @@ function Index() {
               <PracticeTracker
                 currentWord={currentActiveWord}
                 onMarkPracticed={() => setPracticedCount((c) => c + 1)}
+                onReset={() => setPracticedCount(0)}
               />
             </div>
           </div>
