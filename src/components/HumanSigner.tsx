@@ -26,26 +26,74 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     const css = getComputedStyle(document.documentElement);
     const colors = { hair: css.getPropertyValue('--signer-hair').trim(), shirt: css.getPropertyValue('--signer-shirt').trim(), trousers: css.getPropertyValue('--signer-trousers').trim(), shoes: css.getPropertyValue('--signer-shoes').trim() };
     const owned: THREE.Material[] = [];
+
+    // Classify meshes relative to the full model so generic GLB names such as
+    // "Outfit" or "Clothing" still receive a visible, consistent outfit.
+    const modelBounds = new THREE.Box3().setFromObject(root);
+    const modelHeight = modelBounds.max.y - modelBounds.min.y;
+
     root.traverse((o) => {
       if (o instanceof THREE.Mesh) {
-        o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.frustumCulled = false;
+
+        const partBounds = new THREE.Box3().setFromObject(o);
+        const centerY = partBounds.getCenter(tmp.a).y;
+        const heightRatio = modelHeight > 0 ? (centerY - modelBounds.min.y) / modelHeight : 0.5;
+
         const sources = Array.isArray(o.material) ? o.material : [o.material];
         const styled = sources.map((mat) => {
-          const name = `${o.name} ${mat.name}`.toLowerCase();
-          if (/headwear|\bhat\b|\bcap\b/.test(name)) o.visible = false;
+          const name = `${o.name} ${mat.name}`.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+          if (/\b(?:headwear|hat|cap)\b/.test(name)) o.visible = false;
           if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
-          const color = /hair|beard|brow|scalp/.test(name) ? colors.hair : /outfit_top|shirt|jacket/.test(name) ? colors.shirt : /outfit_bottom|trouser|pants|jeans/.test(name) ? colors.trousers : /footwear|shoe/.test(name) ? colors.shoes : null;
-          const next = mat.clone(); owned.push(next);
-          if (color) { next.map = null; next.color.set(color); next.roughness = 0.9; next.metalness = 0; }
-          else if (/skin|body/.test(name)) { next.roughness = 0.62; next.metalness = 0; }
+
+          const isHair = /hair|scalp|eyebrow|\bbrow\b|beard|moustache|mustache/.test(name);
+          const isShirt = /\b(?:outfit )?top\b|\b(?:t[ -]?shirt|shirt|tee|hoodie|sweater|jacket)\b|upper(?: body| clothing)?/.test(name);
+          const isTrousers = /\b(?:outfit )?bottom\b|\b(?:trouser|pants?|jeans?|shorts|legwear)\b|lower(?: body| clothing)?/.test(name);
+          const isShoes = /footwear|shoes?|sneakers?|boots?/.test(name);
+          const isGenericGarment = /\b(?:outfit|clothing|cloth|garment|apparel|fabric)\b/.test(name);
+
+          const color = isHair ? colors.hair
+            : isShirt ? colors.shirt
+            : isTrousers ? colors.trousers
+            : isShoes ? colors.shoes
+            : isGenericGarment && heightRatio > 0.56 ? colors.shirt
+            : isGenericGarment && heightRatio > 0.13 ? colors.trousers
+            : null;
+
+          const next = mat.clone();
+          owned.push(next);
+          if (color) {
+            // Remove source color maps and vertex tint so the outfit color is
+            // visible even when the GLB uses textured or vertex-colored fabric.
+            next.map = null;
+            next.vertexColors = false;
+            next.color.set(color);
+            next.roughness = isHair ? 0.88 : 0.92;
+            next.metalness = 0;
+            next.needsUpdate = true;
+          } else if (/skin|body/.test(name)) {
+            next.roughness = 0.62;
+            next.metalness = 0;
+          }
           return next;
         });
-        const first = styled[0]; if (first) o.material = Array.isArray(o.material) ? styled : first;
+        const first = styled[0];
+        if (first) o.material = Array.isArray(o.material) ? styled : first;
       }
       if (o instanceof THREE.Bone) bones.current[o.name.replace(/^mixamorig:?/, '')] = { bone: o, rest: o.quaternion.clone() };
     });
-    const box = new THREE.Box3().setFromObject(root), h = box.max.y - box.min.y;
-    if (h > 0) { const scale = 1.7 / h; root.scale.setScalar(scale); root.position.set(-(box.max.x + box.min.x) * 0.5 * scale, -box.min.y * scale, -(box.max.z + box.min.z) * 0.5 * scale); }
+
+    // Preserve the original full-body framing and model scale.
+    const box = new THREE.Box3().setFromObject(root);
+    const height = box.max.y - box.min.y;
+    if (height > 0) {
+      const scale = 1.7 / height;
+      root.scale.setScalar(scale);
+      root.position.set(-(box.max.x + box.min.x) * 0.5 * scale, -box.min.y * scale, -(box.max.z + box.min.z) * 0.5 * scale);
+    }
+
     root.updateWorldMatrix(true, true);
     arms.current = [];
     for (let i = 0; i < SIDES.length; i++) {
