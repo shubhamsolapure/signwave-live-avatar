@@ -51,45 +51,60 @@ const SPREAD: Record<Pose["shape"], number[]> = {
 };
 
 
-type MotionOffset = { dx: number; dz: number; elbow: number; wristX: number; wristY: number; wristZ: number };
+type MotionOffset = { dx: number; dz: number; elbow: number; wristX: number; wristY: number; wristZ: number; shoulderLift: number };
 
-// Smooth, bounded movement paths. These add motion to the prototype poses;
-// they are not recordings or validated ISL sign trajectories.
+// Eased, bounded gesture accents. These animate the prototype rig for visual
+// continuity; they are not captured or validated ISL sign trajectories.
 function motionOffset(move: Pose["move"], time: number): MotionOffset {
-  const value: MotionOffset = { dx: 0, dz: 0, elbow: 0, wristX: 0, wristY: 0, wristZ: 0 };
+  const value: MotionOffset = {
+    dx: 0, dz: 0, elbow: 0, wristX: 0, wristY: 0, wristZ: 0, shoulderLift: 0,
+  };
 
   if (move === "wave") {
-    const wave = Math.sin(time * 4.6);
-    value.dz = wave * 0.2;
-    value.dx = Math.sin(time * 2.3) * 0.055;
-    value.elbow = -0.08 + Math.sin(time * 4.6 + 0.55) * 0.075;
-    value.wristY = wave * 0.1;
-    value.wristZ = Math.cos(time * 4.6) * 0.16;
+    // A relaxed side-to-side wave with a little wrist-led follow-through.
+    const phase = time * 3.4;
+    const wave = Math.sin(phase);
+    const envelope = 0.82 + 0.18 * Math.sin(time * 1.1);
+    value.dz = wave * 0.16 * envelope;
+    value.dx = Math.sin(phase * 0.5 + 0.35) * 0.045;
+    value.elbow = -0.07 + Math.sin(phase + 0.45) * 0.055;
+    value.wristY = wave * 0.075;
+    value.wristZ = Math.cos(phase - 0.25) * 0.13;
+    value.shoulderLift = 0.025 + Math.sin(phase * 0.5) * 0.012;
   } else if (move === "nod") {
-    const nod = Math.sin(time * 4.8);
-    value.dx = Math.sin(time * 2.4) * 0.035;
-    value.elbow = -0.12 + nod * 0.14;
-    value.wristX = nod * 0.07;
-    value.wristZ = Math.cos(time * 4.8) * 0.035;
+    // Two-part emphasis: the elbow leads and the wrist settles just after it.
+    const phase = time * 3.1;
+    const nod = Math.sin(phase);
+    value.dx = Math.sin(phase * 0.5) * 0.025;
+    value.elbow = -0.1 + nod * 0.105;
+    value.wristX = Math.sin(phase - 0.45) * 0.045;
+    value.wristZ = Math.cos(phase - 0.35) * 0.025;
   } else if (move === "tap") {
-    // A soft contact pulse with a short hold, rather than a sharp sine twitch.
-    const tap = Math.pow(Math.max(0, Math.sin(time * 4.2)), 1.7);
-    value.dx = -tap * 0.07;
-    value.elbow = -tap * 0.22;
-    value.wristX = -tap * 0.075;
+    // Rounded contact pulses with a small recovery pause between taps.
+    const phase = time * 3.0;
+    const tap = Math.pow(Math.max(0, Math.sin(phase)), 2.2);
+    value.dx = -tap * 0.055;
+    value.elbow = -tap * 0.17;
+    value.wristX = -tap * 0.06;
+    value.wristZ = tap * 0.018;
   } else if (move === "circle") {
-    const angle = time * 3.2;
-    value.dx = Math.sin(angle) * 0.11;
-    value.dz = Math.cos(angle) * 0.11;
-    value.elbow = Math.sin(angle + 0.75) * 0.09;
-    value.wristX = Math.sin(angle + 1) * 0.075;
-    value.wristZ = Math.cos(angle) * 0.09;
+    // An elliptical path with the elbow and wrist trailing the shoulder.
+    const angle = time * 2.35;
+    value.dx = Math.sin(angle) * 0.085;
+    value.dz = Math.cos(angle) * 0.09;
+    value.elbow = Math.sin(angle + 0.65) * 0.07;
+    value.wristX = Math.sin(angle + 0.9) * 0.055;
+    value.wristZ = Math.cos(angle - 0.35) * 0.07;
   } else if (move === "forward") {
-    const reach = 0.5 - Math.cos(time * 2.8) * 0.5;
-    value.dx = -reach * 0.14;
-    value.dz = Math.sin(time * 1.4) * 0.025;
-    value.elbow = -reach * 0.12;
-    value.wristX = -reach * 0.055;
+    // Smooth reach and return, with a brief softened hold at full extension.
+    const cycle = (1 - Math.cos(time * 1.9)) * 0.5;
+    const reach = cycle * cycle * (3 - 2 * cycle);
+    value.dx = -reach * 0.12;
+    value.dz = Math.sin(time * 0.95) * 0.018;
+    value.elbow = -reach * 0.1;
+    value.wristX = -reach * 0.045;
+    value.wristZ = -reach * 0.018;
+    value.shoulderLift = reach * 0.018;
   }
 
   return value;
@@ -209,16 +224,16 @@ export default function HumanSigner({ pose }: { pose: Pose }) {
 
     // Exponential damping is frame-rate independent and gives every joint a
     // soft ease-in/ease-out when changing words or handshapes.
-    const blend = 1 - Math.exp(-Math.min(delta, 0.05) * 11);
+    const blend = 1 - Math.exp(-Math.min(delta, 0.05) * 13);
     const breath = Math.sin(t * 1.25);
-    const idleSway = Math.sin(t * 0.55);
+    const idleSway = Math.sin(t * 0.42);
 
     // A tiny hip shift and chest expansion keep the standing body from looking frozen.
     move("Hips", Math.sin(t * 0.38) * 0.003, Math.sin(t * 1.25) * 0.004, 0, blend * 0.5);
-    set("Hips", 0, idleSway * 0.012, 0, blend * 0.55);
-    set("Spine", breath * 0.018, idleSway * 0.016, 0, blend * 0.8);
-    set("Spine1", breath * 0.012, Math.sin(t * 0.55 + 0.25) * 0.019, 0, blend * 0.8);
-    set("Spine2", breath * 0.006, Math.sin(t * 0.55 + 0.45) * 0.012, 0, blend * 0.8);
+    set("Hips", 0, idleSway * 0.009, 0, blend * 0.5);
+    set("Spine", breath * 0.015, idleSway * 0.021, 0, blend * 0.8);
+    set("Spine1", breath * 0.011, Math.sin(t * 0.42 + 0.28) * 0.024, 0, blend * 0.8);
+    set("Spine2", breath * 0.007, Math.sin(t * 0.42 + 0.52) * 0.015, 0, blend * 0.8);
 
     for (const side of [1, -1] as const) {
       const S = side === 1 ? "Right" : "Left";
@@ -228,13 +243,13 @@ export default function HumanSigner({ pose }: { pose: Pose }) {
       const motion = motionOffset(m, motionTime);
 
       // Clavicle/shoulder follows the reach before the upper arm, when the rig has that bone.
-      set(`${S}Shoulder`, motion.dz * 0.08, 0, -motion.dx * side * 0.08, blend * 0.7);
+      set(`${S}Shoulder`, motion.shoulderLift + motion.dz * 0.07, 0, -motion.dx * side * 0.07, blend * 0.7);
 
       // Shoulder, elbow and wrist now share one coordinated motion path.
       const down = ARM_DOWN - (a[1] + motion.dz);
       const forward = a[0] + motion.dx;
       set(`${S}Arm`, down, 0, forward * side, blend);
-      set(`${S}ForeArm`, motion.wristX * 0.18, motion.wristY * 0.2, (a[2] + motion.elbow) * side * 0.9, blend);
+      set(`${S}ForeArm`, motion.wristX * 0.22, motion.wristY * 0.24, (a[2] + motion.elbow) * side * 0.9, blend);
       set(`${S}Hand`, motion.wristX, motion.wristY * side, motion.wristZ * side, blend);
 
       const shape = active ? p.shape : "open";
