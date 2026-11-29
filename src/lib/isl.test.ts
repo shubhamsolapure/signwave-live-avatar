@@ -40,7 +40,8 @@ describe("translate", () => {
     expect(steps[0]).toMatchObject({ kind: "spell", source: "अपरिचित" });
   });
 
-  it("does not expose a provisional You mapping that reuses the Your clip", () => {
-    expect(APPROVED_SIGNS.you).toBeUndefined();
+  it("keeps distinct official clips for You and Your", () => {
+    expect(APPROVED_SIGNS.you?.video).toBe("B1zs0uEb9aI");
+    expect(APPROVED_SIGNS.your?.video).not.toBe(APPROVED_SIGNS.you?.video);
   });
 });
