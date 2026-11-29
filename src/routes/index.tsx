@@ -176,6 +176,8 @@ type Frame = {
   word: string | null;
   video: string | null;
   lookupUrl: string | null;
+  /** Text-only fallback for scripts without a mapped ISL sign or fingerspelling. */
+  textOnly?: boolean;
 };
 
 function toFrames(steps: Step[]): Frame[] {
@@ -204,6 +206,17 @@ function toFrames(steps: Step[]): Frame[] {
             video: DEF_ISL_VIDEO_LOOKUPS[s.source.toLowerCase()].video,
             lookupUrl: null,
           }]
+        : !/^[A-Za-z0-9]+$/.test(s.source)
+        ? [{
+            label: `Unsupported word · ${s.source}`,
+            big: s.source,
+            how: "No local ISL clip or supported fingerspelling is mapped for this script. The original word is preserved; check the official ISLRTC dictionary.",
+            verified: false,
+            validatedAnimation: false,
+            word: s.source,
+            video: null,
+            lookupUrl: "https://divyangjan.depwd.gov.in/islrtc/",
+          }]
         : s.letters.map((l, i) => ({
             label: `Spell "${s.source}" · ${i + 1}/${s.letters.length}`,
             big: l,
@@ -227,7 +240,19 @@ function toAvatarFrames(message: string): Frame[] {
         return [{ ...frame, word: candidate, validatedAnimation: true }];
       }
       const raw = (frame.word || frame.label || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-      if (!raw) return [];
+      if (!raw) {
+        const preserved = frame.word || frame.label || "";
+        return [{
+          ...frame,
+          word: null,
+          sourceWord: preserved,
+          big: preserved,
+          label: `Text preserved · ${preserved}`,
+          how: "No mapped 3D sign or supported fingerspelling is available for this script. The original text is shown without inventing a gesture.",
+          validatedAnimation: false,
+          textOnly: true,
+        }];
+      }
       const letters = raw.split("");
       return letters.map((letter, i) => ({
         ...frame,
@@ -523,7 +548,9 @@ function Index() {
   const displayFrames = mode === "avatar" ? avatarFrames : frames;
   const cur = displayFrames[idx];
   const avatarSequence = useMemo<SequenceToken[]>(
-    () => avatarFrames.map((f) => ({ word: f.word, letter: f.word ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord })),
+    // Text-only fallback frames remain visible in the stage but must not be
+    // converted into a guessed/incorrect handshape by the procedural avatar.
+    () => avatarFrames.filter((f) => !f.textOnly).map((f) => ({ word: f.word, letter: f.word ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord })),
     [avatarFrames],
   );
 
@@ -558,6 +585,8 @@ function Index() {
     .filter((group) => group.items.length > 0);
 
   const badgeText = (() => {
+    if (cur?.textOnly) return "Text preserved · no mapped 3D sign";
+    if (mode === "hybrid" && cur?.word && !cur?.video && !/^[A-Za-z0-9]+$/.test(cur.word)) return "Text preserved · dictionary lookup needed";
     if (mode === "hybrid" && cur?.validatedAnimation) return "ISL animation reviewed and validated";
     if (mode === "hybrid" && cur?.video) return "Official reference video · confirm sign & context";
     if (mode === "avatar" && cur?.word && cur?.video) return "3D Prototype · Official clip available";
