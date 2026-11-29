@@ -224,7 +224,9 @@ export function translate(text: string): Step[] {
 
   const cleaned = raw
     .toLowerCase()
-    .replace(/[^a-z0-9\s']/g, " ")
+    // Preserve non-Latin letters (including Devanagari) so unsupported Hindi
+    // words remain visible instead of silently disappearing during translation.
+    .replace(/[^\p{L}\p{N}\s']/gu, " ")
     .replace(/'/g, "")
     .replace(/\s+/g, " ")
     .trim()
