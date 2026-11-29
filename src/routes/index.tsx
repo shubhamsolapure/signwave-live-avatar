@@ -29,7 +29,7 @@ import PracticeTracker from "@/components/PracticeTracker";
 import SignQuiz from "@/components/SignQuiz";
 import GrammarGuide from "@/components/GrammarGuide";
 const Signer3D = lazy(() => import("@/components/Signer3D"));
-import { translate, APPROVED_SIGNS, ISLRTC_ALPHABET_VIDEO, type Step } from "@/lib/isl";
+import { translate, APPROVED_SIGNS, ISLRTC_ALPHABET_VIDEO, splitIntoDisplayLetters, type Step } from "@/lib/isl";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -207,16 +207,18 @@ function toFrames(steps: Step[]): Frame[] {
             lookupUrl: null,
           }]
         : !/^[A-Za-z0-9]+$/.test(s.source)
-        ? [{
-            label: `Unsupported word · ${s.source}`,
-            big: s.source,
-            how: "No local ISL clip or supported fingerspelling is mapped for this script. The original word is preserved; check the official ISLRTC dictionary.",
+        ? splitIntoDisplayLetters(s.source).map((letter, i, letters) => ({
+            label: `Letter ${i + 1}/${letters.length} · “${s.source}”`,
+            big: letter,
+            how: `No ISL sign is mapped for this word. Showing original-script letter ${i + 1} of ${letters.length}.`,
             verified: false,
             validatedAnimation: false,
-            word: s.source,
+            word: null,
+            sourceWord: s.source,
+            textOnly: true,
             video: null,
             lookupUrl: "https://divyangjan.depwd.gov.in/islrtc/",
-          }]
+          }))
         : s.letters.map((l, i) => ({
             label: `Spell "${s.source}" · ${i + 1}/${s.letters.length}`,
             big: l,
@@ -224,6 +226,7 @@ function toFrames(steps: Step[]): Frame[] {
             verified: false,
             validatedAnimation: false,
             word: null,
+            sourceWord: s.source,
             video: null,
             lookupUrl: ALL_DICTIONARY_LOOKUPS[s.source.toLowerCase()]?.url ?? "https://divyangjan.depwd.gov.in/islrtc/",
           })),
@@ -234,6 +237,11 @@ function toAvatarFrames(message: string): Frame[] {
   return (message.match(/[^,.;!?]+[,.;!?]*/g) ?? []).flatMap((clause) => {
     const punctuation = clause.match(/[,.;!?]+$/)?.[0] ?? "";
     const expanded = toFrames(translate(clause)).flatMap((frame): Frame[] => {
+      // These frames already represent one letter; never re-expand their
+      // descriptive label into unrelated characters.
+      if (frame.textOnly) return [frame];
+      if (!frame.word && /^[A-Za-z0-9]$/.test(frame.big)) return [frame];
+
       const candidate = frame.word || frame.label;
       const anim = getSignAnimation(candidate);
       if (anim) {
@@ -666,7 +674,18 @@ function Index() {
                     </div>
                   ) : cur ? (
                     <div className="relative h-full w-full">
-                      {!cur.word ? (
+                      {cur.textOnly ? (
+                        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+                          <span className="font-display text-7xl font-bold text-foreground">{cur.big}</span>
+                          <p className="font-semibold text-foreground">{cur.label}</p>
+                          <p className="max-w-md text-xs text-muted-foreground">
+                            {cur.how} This character is shown for spelling practice; it is not presented as a verified ISL sign.
+                          </p>
+                          <a className="chip text-xs" href="https://divyangjan.depwd.gov.in/islrtc/" target="_blank" rel="noreferrer">
+                            Check the official ISLRTC dictionary ↗
+                          </a>
+                        </div>
+                      ) : !cur.word ? (
                         <>
                           <iframe
                             key="isl-alphabet-reference"
