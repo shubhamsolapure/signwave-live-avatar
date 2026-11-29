@@ -158,60 +158,83 @@
 @layer components {
   .avatar-frame { @apply relative h-96 overflow-hidden rounded-3xl border bg-muted shadow-xl; }
   .avatar-letter { @apply absolute right-4 top-4 grid h-16 w-16 place-items-center rounded-2xl bg-card font-display text-4xl text-foreground shadow-lg; }
-  .mode-toggle { @apply grid grid-cols-2 gap-1 rounded-2xl border bg-card p-1; }
-  .mode-on { @apply rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground; }
-  .mode-off { @apply rounded-xl px-3 py-2 text-sm font-semibold text-muted-foreground; }
-  .stage { @apply flex min-h-48 flex-col items-center justify-center gap-3 rounded-3xl border bg-card p-6 text-center shadow-xl; }
+  .mode-toggle { @apply grid grid-cols-2 gap-1 rounded-2xl border bg-card p-1 shadow-sm; }
+  .mode-on { @apply rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-all; }
+  .mode-off { @apply rounded-xl px-3 py-2 text-sm font-semibold text-muted-foreground hover:text-foreground transition-all; }
+  .stage { @apply flex min-h-48 flex-col items-center justify-center gap-3 rounded-3xl border bg-card p-6 text-center shadow-md; }
   .badge-verified { @apply rounded-full bg-success px-3 py-1 text-xs font-semibold text-primary-foreground; }
   .badge-spell { @apply rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground; }
-  .field { @apply w-full rounded-2xl border bg-card p-4 text-lg text-foreground outline-none focus:ring-2 focus:ring-primary; }
-  .btn-primary { @apply rounded-2xl bg-primary px-5 py-4 font-semibold text-primary-foreground disabled:opacity-50; }
-  .btn-mic { @apply grid h-14 w-14 place-items-center rounded-2xl border bg-card text-2xl disabled:opacity-40; }
-  .btn-mic-on { @apply animate-pulse bg-destructive text-primary-foreground; }
-  .btn-ghost { @apply grid h-10 w-10 place-items-center rounded-full border bg-background text-foreground; }
-  .chip { @apply rounded-full border bg-card px-3 py-1.5 text-sm text-foreground; }
+  .field { @apply w-full rounded-2xl border bg-card p-4 text-base sm:text-lg text-foreground outline-none transition-all focus:ring-2 focus:ring-primary; }
+  .btn-primary { @apply rounded-2xl bg-primary px-5 py-4 font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 active:scale-[0.98] disabled:opacity-50; }
+  .btn-mic { @apply grid h-14 w-14 shrink-0 place-items-center rounded-2xl border bg-card text-2xl transition-all hover:bg-muted/60 disabled:opacity-40; }
+  .btn-mic-on { @apply animate-pulse bg-destructive text-primary-foreground border-destructive; }
+  .btn-ghost { @apply grid h-10 w-10 place-items-center rounded-full border bg-background text-foreground transition-all; }
+  .chip { @apply inline-flex items-center justify-center min-h-10 rounded-full border bg-card px-3.5 py-1.5 text-sm text-foreground transition-all hover:border-primary/40 hover:bg-muted/40; }
+  .chip-active { @apply border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary hover:bg-primary/15; }
   .key-in { animation: keyin .35s ease-out; }
 }
 @keyframes keyin { from { opacity:0; transform: scale(.7) } to { opacity:1; transform:none } }
 
-
-/* User-friendly responsive layout improvements */
+/* Clean, modern, responsive layout */
 .app-shell {
-  width: min(100%, 1180px);
+  width: 100%;
+  max-width: 1180px;
   margin-inline: auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(320px, .88fr);
-  align-items: start;
-  gap: 1.1rem;
 }
-.app-shell > header { grid-column: 1 / -1; padding: clamp(1rem, 3vw, 2rem); border: 1px solid var(--color-border); border-radius: 1.5rem; background: var(--color-card); }
-.app-shell > header h1 { max-width: 18ch; font-size: clamp(2.25rem, 5vw, 3.5rem); letter-spacing: -.035em; }
-.app-shell > header p:last-child { max-width: 75ch; line-height: 1.65; }
-.app-shell > .mode-toggle, .app-shell > .avatar-frame, .app-shell > .stage { grid-column: 1; }
-.app-shell > .avatar-frame { min-height: 340px; height: clamp(340px, 48vw, 560px); background: radial-gradient(ellipse at 50% 25%, oklch(.98 .025 80), var(--color-muted)); }
-.app-shell > section, .app-shell > details { min-width: 0; }
-.app-shell > section:nth-of-type(n+4), .app-shell > details { grid-column: 1 / -1; }
-.app-shell .field { min-height: 3.25rem; }
-.app-shell textarea.field { resize: vertical; line-height: 1.5; }
-.app-shell button, .app-shell a { transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease; }
-.app-shell button:focus-visible, .app-shell a:focus-visible, .app-shell input:focus-visible, .app-shell textarea:focus-visible { outline: 3px solid var(--color-ring); outline-offset: 3px; }
-.app-shell .chip { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: .55rem .9rem; line-height: 1.25; text-align: left; }
-.app-shell .chip:hover, .app-shell .btn-ghost:hover { box-shadow: 0 4px 12px oklch(.2 .02 40 / 12%); transform: translateY(-1px); }
-.app-shell .btn-primary { min-height: 3.25rem; }
-.app-shell .mode-toggle { position: sticky; top: .5rem; z-index: 5; box-shadow: 0 3px 12px oklch(.2 .02 40 / 8%); }
-.app-shell .stage { align-items: stretch; text-align: left; }
-.app-shell .stage > .badge-verified, .app-shell .stage > .badge-spell { align-self: flex-start; max-width: 100%; white-space: normal; line-height: 1.45; }
-.app-shell section.rounded-2xl, .app-shell details.rounded-2xl { padding: clamp(1rem, 2.5vw, 1.5rem); border-radius: 1.25rem; box-shadow: 0 4px 18px oklch(.2 .02 40 / 5%); }
-@media (max-width: 760px) {
-  .app-shell { display: flex; flex-direction: column; gap: 1rem; }
-  .app-shell > * { width: 100%; }
-  .app-shell > header { padding: 1.15rem; }
-  .app-shell > header h1 { font-size: clamp(2rem, 10vw, 3rem); }
-  .app-shell > .avatar-frame { height: min(105vw, 430px); min-height: 300px; }
-  .app-shell .mode-toggle { position: static; }
-  .app-shell .mode-toggle button { min-height: 3rem; padding-inline: .5rem; line-height: 1.3; }
-  .app-shell .flex.gap-3 { align-items: stretch; }
+.app-shell header.hero-card {
+  padding: clamp(1.25rem, 3.5vw, 2.25rem);
+  border: 1px solid var(--color-border);
+  border-radius: 1.5rem;
+  background: var(--color-card);
+  box-shadow: 0 4px 18px oklch(.2 .02 40 / 4%);
+}
+.app-shell header.hero-card h1 {
+  font-size: clamp(2.25rem, 5vw, 3.5rem);
+  letter-spacing: -.035em;
+  line-height: 1.15;
+}
+.app-shell .avatar-frame {
+  min-height: 340px;
+  height: clamp(340px, 48vw, 520px);
+  background: radial-gradient(ellipse at 50% 25%, oklch(.98 .025 80), var(--color-muted));
+}
+.dark .app-shell .avatar-frame {
+  background: radial-gradient(ellipse at 50% 25%, oklch(.25 .03 260), oklch(.15 .04 265));
+}
+.app-shell button, .app-shell a {
+  transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease, border-color .15s ease;
+}
+.app-shell button:focus-visible, .app-shell a:focus-visible, .app-shell input:focus-visible, .app-shell textarea:focus-visible {
+  outline: 3px solid var(--color-ring);
+  outline-offset: 3px;
+}
+.app-shell .chip:hover, .app-shell .btn-ghost:hover {
+  box-shadow: 0 4px 12px oklch(.2 .02 40 / 10%);
+  transform: translateY(-1px);
+}
+.app-shell .stage {
+  align-items: stretch;
+  text-align: left;
+}
+.app-shell .stage > .badge-verified, .app-shell .stage > .badge-spell {
+  align-self: flex-start;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.45;
+}
+.app-shell section.rounded-3xl, .app-shell details.rounded-3xl {
+  box-shadow: 0 4px 18px oklch(.2 .02 40 / 4%);
+}
+@media (max-width: 768px) {
+  .app-shell header.hero-card { padding: 1.25rem; }
+  .app-shell header.hero-card h1 { font-size: clamp(2rem, 9vw, 2.75rem); }
+  .app-shell .avatar-frame { height: min(105vw, 420px); min-height: 290px; }
+  .app-shell .mode-toggle button { min-height: 2.75rem; padding-inline: .5rem; line-height: 1.3; font-size: 0.8125rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-shell *, .app-shell *::before, .app-shell *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .app-shell *, .app-shell *::before, .app-shell *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

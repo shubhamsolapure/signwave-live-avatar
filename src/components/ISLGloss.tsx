@@ -83,7 +83,9 @@ export default function ISLGloss({ message }: { message: string }) {
               ))}
             </ol>
           </div>
-          <p className="text-sm text-muted-foreground">{result.sequence.length - unsupported.length} clip matches · {unsupported.length} unsupported signs</p>
+          <p className="text-sm text-muted-foreground">
+            {result.sequence.length - unsupported.length} clip {result.sequence.length - unsupported.length === 1 ? "match" : "matches"} · {unsupported.length} unsupported {unsupported.length === 1 ? "sign" : "signs"}
+          </p>
           {unsupported.length > 0 && <p className="break-words text-sm text-destructive">Unsupported: {[...new Set(unsupported.map((item) => item.gloss))].join(", ")}. No official word clip is mapped; fingerspell these concepts rather than guess a sign.</p>}
           {current && (
             <div className="space-y-3">
@@ -106,7 +108,23 @@ export default function ISLGloss({ message }: { message: string }) {
             </div>
           )}
           <p className="text-sm text-muted-foreground">AI gloss is a draft, not a verified sentence translation. Official clips do not validate the complete message. Confirm meaning with a fluent ISL signer, especially for health or safety.</p>
-          {result.notes.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{result.notes.map((note, i) => <li key={i}>{note}</li>)}</ul>}
+          {(() => {
+            const matchedGlosses = new Set(result.sequence.filter((s) => s.video).map((s) => s.gloss.toUpperCase()));
+            const filteredNotes = result.notes.filter((note) => {
+              const upper = note.toUpperCase();
+              for (const gloss of matchedGlosses) {
+                if (upper.includes(gloss) && (upper.includes("NO EXACT MATCH") || upper.includes("UNSUPPORTED") || upper.includes("NO CLIP"))) {
+                  return false;
+                }
+              }
+              return true;
+            });
+            return filteredNotes.length > 0 ? (
+              <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                {filteredNotes.map((note, i) => <li key={i}>{note}</li>)}
+              </ul>
+            ) : null;
+          })()}
         </div>
       )}
     </section>
