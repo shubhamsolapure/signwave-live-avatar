@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVED_SIGNS, translate } from "./isl";
+import { APPROVED_SIGNS, splitIntoDisplayLetters, translate } from "./isl";
 
 describe("translate", () => {
   it("returns no frames for empty or punctuation-only input", () => {
@@ -32,6 +32,12 @@ describe("translate", () => {
 
   it("handles punctuation and repeated whitespace", () => {
     expect(translate("  Hello,   world! ").map((step) => step.source)).toEqual(["hello", "world"]);
+  });
+
+  it("splits unsupported words into visible script letters", () => {
+    expect(splitIntoDisplayLetters("UNMAPPED")).toEqual(["U", "N", "M", "A", "P", "P", "E", "D"]);
+    expect(splitIntoDisplayLetters("नमस्ते")).toEqual(["न", "म", "स्ते"]);
+    expect(splitIntoDisplayLetters("क्षमा")).toEqual(["क्ष", "मा"]);
   });
 
   it("preserves unsupported Devanagari words instead of silently dropping them", () => {
