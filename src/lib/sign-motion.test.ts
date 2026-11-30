@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { minimumJerk, blendVector, createIKResult, solveTwoBoneIK, safeWrist } from './sign-motion';
 import { inspectSignerRig, normalizeRigBoneName } from './sign-rig';
-import { SIGN_ANIMATIONS, LEGACY_WORDS, createSigningPose, sampleKeyframes, NEUTRAL, letterAnimation, isReviewedAnimation } from './sign-animations';
+import { SIGN_ANIMATIONS, LEGACY_WORDS, createSigningPose, sampleKeyframes, NEUTRAL, letterAnimation, isReviewedAnimation, LANDMARKS } from './sign-animations';
 import { buildPerformance, createPlayer, advancePlayer, punctuationPause } from './sign-performance';
 describe('experimental signing math', () => {
   it('minimum jerk has bounded endpoints and midpoint', () => { expect(minimumJerk(-1)).toBe(0); expect(minimumJerk(1)).toBe(1); expect(minimumJerk(0.5)).toBe(0.5); expect(minimumJerk(2)).toBe(1); });
@@ -15,6 +15,21 @@ describe('experimental signing math', () => {
     expect(Object.values(SIGN_ANIMATIONS).every((sign) => sign.status === 'prototype')).toBe(true);
   });
   it('samples endpoints and intermediate keyframes', () => { const sign=SIGN_ANIMATIONS['Hello']; const out=createSigningPose(); sampleKeyframes(sign,-1,out); expect(out.right.wrist).toEqual(sign.keyframes[0].right.wrist); sampleKeyframes(sign,99,out); expect(out.right.wrist).toEqual(sign.keyframes[sign.keyframes.length-1].right.wrist); sampleKeyframes(sign,0.1,out); expect(out.right.wrist.every(Number.isFinite)).toBe(true); });
+  it('animates Water as a three-finger W shape tapping the chin exactly twice', () => {
+    const water = SIGN_ANIMATIONS.Water;
+    expect(water.status).toBe('prototype');
+    expect(water.duration).toBeCloseTo(0.82);
+    expect(water.keyframes).toHaveLength(6);
+    for (const frame of water.keyframes) {
+      expect(frame.right.wrist[1]).toBeCloseTo(LANDMARKS.chin[1]);
+      const fingers = frame.right.handshape.fingers;
+      expect(fingers.slice(0, 3).every((finger) => finger.mcp === 0 && finger.pip === 0 && finger.dip === 0)).toBe(true);
+      expect(fingers[3].mcp).toBeGreaterThan(0.9);
+    }
+    expect(water.keyframes.filter((frame) => frame.phase === 'stroke' && frame.right.wrist[2] >= 0.4)).toHaveLength(2);
+    expect(water.keyframes.map((frame) => frame.right.wrist[2])).toEqual([0.32, 0.4, 0.32, 0.4, 0.32, 0.32]);
+  });
+
   it('keeps the prototype letter-shape data available for development only', () => {
     for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
       const animation = letterAnimation(letter);
