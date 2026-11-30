@@ -20,7 +20,7 @@ import {
   Volume2,
   Globe,
 } from "lucide-react";
-import { SIGN_ANIMATIONS, getSignAnimation, isReviewedAnimation } from "@/lib/sign-animations";
+import { getSignAnimation, isReviewedAnimation } from "@/lib/sign-animations";
 import type { SequenceToken } from "@/lib/sign-performance";
 import ISLGloss from "@/components/ISLGloss";
 import Navbar from "@/components/Navbar";
@@ -715,16 +715,29 @@ function Index() {
                           </a>
                         </div>
                       ) : !cur.word ? (
-                        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-                          <span className="font-display text-7xl font-bold text-foreground">{cur.big}</span>
-                          <p className="font-semibold text-foreground">{cur.label}</p>
-                          <p className="max-w-md text-xs text-muted-foreground">
-                            {cur.how} The 3D avatar remains neutral until this letter has a reviewed, source-backed animation.
-                          </p>
-                          <button type="button" className="chip text-xs" onClick={() => changeMode("hybrid")}>
-                            Open official alphabet video reference ↗
-                          </button>
-                        </div>
+                        <>
+                          <iframe
+                            key="isl-alphabet-reference"
+                            className="h-full w-full bg-black"
+                            title="Human ISL alphabet fingerspelling reference"
+                            allow="autoplay; encrypted-media; picture-in-picture"
+                            allowFullScreen
+                            src={`https://www.youtube-nocookie.com/embed/${ISLRTC_ALPHABET_VIDEO}?autoplay=1&mute=1&controls=1&rel=0&modestbranding=1&playsinline=1`}
+                          />
+                          <a
+                            className="absolute top-3 right-3 rounded-full bg-background/95 px-3 py-1.5 text-xs font-semibold text-foreground shadow hover:bg-background transition-colors"
+                            href={`https://www.youtube.com/watch?v=${ISLRTC_ALPHABET_VIDEO}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Alphabet Lesson ↗
+                          </a>
+                          <div className="absolute bottom-3 left-3 right-3 rounded-2xl bg-background/95 p-3 text-center shadow border backdrop-blur">
+                            <span className="font-display text-4xl font-bold text-foreground">{cur.big}</span>
+                            <p className="font-semibold text-foreground text-sm">Fingerspelling · “{cur.label.replace(/^Spell ["“]|["”] ·.*$/g, "")}”</p>
+                            <p className="text-xs text-muted-foreground">Fingerspelling letter from two-handed ISL alphabet.</p>
+                          </div>
+                        </>
                       ) : (
                         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                           <span className="font-display text-6xl text-foreground">{cur.big}</span>
