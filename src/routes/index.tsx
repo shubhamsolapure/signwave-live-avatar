@@ -173,6 +173,8 @@ type Frame = {
   how: string;
   verified: boolean;
   validatedAnimation: boolean;
+  /** True when a procedural 3D demo exists but has not been reviewed as ISL. */
+  illustrativeAnimation?: boolean;
   word: string | null;
   video: string | null;
   lookupUrl: string | null;
@@ -247,8 +249,17 @@ function toAvatarFrames(message: string): Frame[] {
 
       const candidate = frame.sourceWord || frame.word || frame.label;
       const anim = getSignAnimation(candidate);
-      if (isReviewedAnimation(anim)) {
-        return [{ ...frame, word: frame.word || candidate, validatedAnimation: true }];
+      if (anim) {
+        const reviewed = isReviewedAnimation(anim);
+        return [{
+          ...frame,
+          word: frame.word || candidate,
+          validatedAnimation: reviewed,
+          illustrativeAnimation: !reviewed,
+          how: reviewed
+            ? frame.how
+            : `${frame.how} This 3D movement is an illustrative prototype, not a verified ISL sign. Use the official video reference for accurate signing.`,
+        }];
       }
       const raw = candidate.toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (!raw) {
@@ -271,8 +282,9 @@ function toAvatarFrames(message: string): Frame[] {
         sourceWord: frame.word || frame.label || "",
         big: letter,
         label: `Spell "${frame.word || frame.label}" · ${i + 1}/${letters.length}`,
-        how: `Showing letter ${letter} on screen. No reviewed 3D ISL fingerspelling animation is available, so the avatar stays neutral.`,
+        how: `Illustrative prototype movement for letter ${letter}; this is not verified ISL fingerspelling. Use the official alphabet video reference for accurate handshapes.`,
         validatedAnimation: false,
+        illustrativeAnimation: true,
       }));
     });
     const last = expanded[expanded.length - 1];
@@ -628,6 +640,7 @@ function Index() {
     if (mode === "hybrid" && cur?.word && !cur?.video && !/^[A-Za-z0-9]+$/.test(cur.word)) return "Text preserved · dictionary lookup needed";
     if (mode === "hybrid" && cur?.validatedAnimation) return "ISL animation reviewed and validated";
     if (mode === "hybrid" && cur?.video) return "Official reference video · confirm sign & context";
+    if (mode === "avatar" && cur?.illustrativeAnimation) return "Illustrative 3D movement · not verified ISL";
     if (mode === "avatar" && cur?.word && cur?.video) return "Video match · no reviewed 3D animation";
     if (mode === "avatar" && cur?.word) return "3D animation unavailable · use text fallback";
     if (mode === "avatar") return "On-screen letter fallback · avatar neutral";
