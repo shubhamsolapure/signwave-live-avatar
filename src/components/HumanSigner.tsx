@@ -13,6 +13,14 @@ type BoneRig = { bone: THREE.Bone; rest: THREE.Quaternion };
 type ArmRig = { side: number; arm: THREE.Bone; forearm: THREE.Bone; hand: THREE.Bone; upper: number; lower: number; upright: THREE.Quaternion; fingers: (BoneRig | undefined)[][]; thumb: (BoneRig | undefined)[]; shoulder: Vec3; target: Vec3; pole: Vec3; ik: ReturnType<typeof createIKResult> };
 const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
 const SIDES = ['right', 'left'] as const;
+function isDescendantOf(child: THREE.Object3D, ancestor: THREE.Object3D): boolean {
+  let node: THREE.Object3D | null = child;
+  while (node) {
+    if (node === ancestor) return true;
+    node = node.parent;
+  }
+  return false;
+}
 /** This GLB exposes mouthOpen/mouthSmile only. Neither is used for invented grammar. */
 export default function HumanSigner({ pose, player, queue }: { pose: SigningPose; player: RefObject<PlayerState>; queue: Performance }) {
   const { scene } = useGLTF(model.url);
@@ -114,6 +122,11 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
       const forearm = bones.current[`${name}forearm`]?.bone;
       const wrist = bones.current[`${name}hand`]?.bone;
       if (!arm || !forearm || !wrist) continue;
+      // Bone names alone are insufficient: each arm segment must be in the live skeleton hierarchy.
+      if (!isDescendantOf(forearm, arm) || !isDescendantOf(wrist, forearm)) {
+        console.warn(`[SignWave] Skipping disconnected ${name} arm bones; no placeholder animation will be used.`);
+        continue;
+      }
       arm.getWorldPosition(tmp.a); forearm.getWorldPosition(tmp.b); wrist.getWorldPosition(tmp.c);
       const upper = tmp.a.distanceTo(tmp.b), lower = tmp.b.distanceTo(tmp.c);
       wrist.getWorldQuaternion(tmp.world);
@@ -122,8 +135,18 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
       tmp.q.setFromUnitVectors(tmp.d, tmp.b.set(0, 1, 0)).multiply(tmp.world);
       const upright = tmp.q.clone();
       arms.current.push({ side: i === 0 ? -1 : 1, arm, forearm, hand: wrist, upper, lower, upright,
-        fingers: FINGERS.map((finger) => [1, 2, 3].map((joint) => bones.current[`${name}hand${finger.toLowerCase()}${joint}`])),
-        thumb: [1, 2, 3].map((joint) => bones.current[`${name}handthumb${joint}`]), shoulder: [0, 0, 0], target: [0, 0, 0], pole: [0, 0, 0], ik: createIKResult() });
+        fingers: FINGERS.map((finger) => {
+          const chain = [1, 2, 3].map((joint) => bones.current[`${name}hand${finger.toLowerCase()}${joint}`]);
+          return chain.every(Boolean) && isDescendantOf(chain[1]!.bone, chain[0]!.bone) && isDescendantOf(chain[2]!.bone, chain[1]!.bone)
+            && isDescendantOf(chain[0]!.bone, wrist)
+            ? chain : [undefined, undefined, undefined];
+        }),
+        thumb: (() => {
+          const chain = [1, 2, 3].map((joint) => bones.current[`${name}handthumb${joint}`]);
+          return chain.every(Boolean) && isDescendantOf(chain[1]!.bone, chain[0]!.bone) && isDescendantOf(chain[2]!.bone, chain[1]!.bone)
+            && isDescendantOf(chain[0]!.bone, wrist)
+            ? chain : [undefined, undefined, undefined];
+        })(), shoulder: [0, 0, 0], target: [0, 0, 0], pole: [0, 0, 0], ik: createIKResult() });
     }
     return () => {
       for (const mat of owned) mat.dispose();
