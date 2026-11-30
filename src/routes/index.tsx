@@ -227,9 +227,10 @@ function toFrames(steps: Step[]): Frame[] {
         : s.letters.map((l, i) => ({
             label: `Spell "${s.source}" · ${i + 1}/${s.letters.length}`,
             big: l,
-            how: `Showing the letter ${l} on screen. No reviewed 3D ISL fingerspelling animation is available, so the avatar stays neutral.`,
+            how: `Illustrative prototype movement for letter ${l}; this is not verified ISL fingerspelling. Use the official alphabet video reference for accurate handshapes.`,
             verified: false,
             validatedAnimation: false,
+            illustrativeAnimation: true,
             word: null,
             sourceWord: s.source,
             video: null,
