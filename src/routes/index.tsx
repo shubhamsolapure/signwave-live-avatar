@@ -188,7 +188,8 @@ function toFrames(steps: Step[]): Frame[] {
           big: s.sign.emoji,
           how: s.sign.how,
           verified: Boolean(s.sign.video),
-          validatedAnimation: s.sign.validatedAnimation === true || Boolean(getSignAnimation(s.sign.word)),
+          // A prototype animation is never evidence of a reviewed ISL sign.
+          validatedAnimation: false,
           word: s.sign.word,
           video: s.sign.video || DEF_ISL_VIDEO_LOOKUPS[(s.sign.word || "").toLowerCase()]?.video || null,
           lookupUrl: DEF_ISL_VIDEO_LOOKUPS[(s.sign.word || "").toLowerCase()] || s.sign.video
@@ -245,7 +246,7 @@ function toAvatarFrames(message: string): Frame[] {
       const candidate = frame.word || frame.label;
       const anim = getSignAnimation(candidate);
       if (anim) {
-        return [{ ...frame, word: candidate, validatedAnimation: true }];
+        return [{ ...frame, word: candidate, validatedAnimation: false }];
       }
       const raw = (frame.word || frame.label || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (!raw) {
@@ -282,19 +283,19 @@ class Signer3DErrorBoundary extends Component<
   { children: ReactNode; onUseVideos: () => void },
   { hasError: boolean }
 > {
-  state = { hasError: false };
+  override state = { hasError: false };
 
   static getDerivedStateFromError() {
     return { hasError: true };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
+  override componentDidCatch(error: Error, info: ErrorInfo) {
     // Keep a GLB/WebGL failure inside the avatar panel rather than replacing
     // the entire translator with the root application error screen.
     console.error("SignWave 3D avatar failed", error, info.componentStack);
   }
 
-  render() {
+  override render() {
     if (this.state.hasError) {
       return (
         <div className="grid h-full w-full place-items-center p-6 text-center" role="alert">
@@ -403,16 +404,13 @@ function Index() {
     }
 
     recognitionPendingRef.current = true;
-    let permissionStream: MediaStream | null = null;
-
     try {
       if (navigator.mediaDevices?.getUserMedia) {
         try {
-          permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
           // This request checks permission only. SpeechRecognition manages its
           // own audio input, so release this temporary stream immediately.
           permissionStream.getTracks().forEach((track) => track.stop());
-          permissionStream = null;
         } catch (err: any) {
           if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError" || err?.name === "SecurityError") {
             throw new Error("Microphone access was denied. Allow microphone permission for this site in Chrome, then try again.");
@@ -511,9 +509,6 @@ function Index() {
       activeRecognizerRef.current = recognizer;
       recognizer.start();
     } catch (err: any) {
-      if (permissionStream) {
-        permissionStream.getTracks().forEach((track) => track.stop());
-      }
       recognitionPendingRef.current = false;
       activeRecognizerRef.current = null;
       manualStopRecognizerRef.current = null;

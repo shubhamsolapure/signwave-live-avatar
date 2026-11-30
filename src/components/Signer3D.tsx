@@ -53,6 +53,9 @@ export default function Signer3D(props: AvatarProps) {
   const wrapper = useRef<HTMLDivElement>(null);
   const [colors, setColors] = useState({ stage: '', floor: '', fill: '', warm: '' });
   useEffect(() => {
+    setClose(window.matchMedia('(max-width: 767px)').matches);
+  }, []);
+  useEffect(() => {
     if (!wrapper.current) return;
     const css = getComputedStyle(wrapper.current);
     setColors({ stage: css.getPropertyValue('--signer-stage').trim(), floor: css.getPropertyValue('--signer-floor').trim(), fill: css.getPropertyValue('--signer-fill').trim(), warm: css.getPropertyValue('--signer-warm').trim() });
@@ -62,7 +65,7 @@ export default function Signer3D(props: AvatarProps) {
       <Button variant={close ? 'ghost' : 'secondary'} size="sm" aria-pressed={!close} onClick={() => setClose(false)} title="Full-body framing"><UserRound />Full body</Button>
       <Button variant={close ? 'secondary' : 'ghost'} size="sm" aria-pressed={close} onClick={() => setClose(true)} title="Upper-body framing"><Scan />Upper body</Button>
     </div>
-    {colors.stage && <Canvas shadows camera={{ position: [0, 0.9, 3.8], fov: 32 }} dpr={[1, 1.5]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}>
+    {colors.stage && <Canvas shadows="basic" camera={{ position: [0, 0.9, 3.8], fov: 32 }} dpr={[1, 1.5]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}>
       <CameraRig close={close} />
       <color attach="background" args={[colors.stage]} />
       <ambientLight intensity={0.7} />
