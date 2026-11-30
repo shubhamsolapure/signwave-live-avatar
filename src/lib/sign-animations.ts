@@ -13,7 +13,10 @@ export const HANDSHAPES = {
   L: shape([0, 1, 1, 1], 0.05, 0), V: shape([0, 0, 1, 1], 0.6, 0.5, 0.16),
   Y: shape([1, 1, 1, 0], 0, 0), claw: shape([0.4, 0.4, 0.4, 0.4], 0.3, 0.3, 0.16),
   pinch: shape([0.65, 0.15, 0.18, 0.2], 0.9, 0.6), thumbsUp: shape([1, 1, 1, 1], 0, 0, 0.02),
-  spread: shape([0, 0, 0, 0], 0.1, 0, 0.18), twoFlat: shape([0, 0, 1, 1], 0.5, 0.5, 0.02),
+  spread: shape([0, 0, 0, 0], 0.1, 0, 0.18),
+  // Three extended fingers (index, middle, ring); little finger curled and thumb tucked.
+  threeFingerW: shape([0, 0, 0, 1], 0.58, 0.62, 0.1),
+  twoFlat: shape([0, 0, 1, 1], 0.5, 0.5, 0.02),
 };
 export type HandFrame = { wrist: Vec3; palm: Vec3; handshape: Handshape };
 export type SigningPose = { right: HandFrame; left: HandFrame };
@@ -213,10 +216,40 @@ function migrate(pose: Pose): SignAnimation {
 
 const RAW_ANIMATIONS = Object.fromEntries(Object.entries(LEGACY_POSES).map(([word, pose]) => [word, migrate(pose)]));
 
-// Both Case-Preserved and Lowercase keys mapped for 100% reliable matching
+// Water demo: three-finger W-shaped hand taps the chin twice.
+// This is a procedural prototype, not a verified ISL definition.
+const waterBaseHand = RAW_ANIMATIONS.Water.keyframes[0].right;
+function waterTapFrame(t: number, z: number, phase: SignKeyframe["phase"]): SignKeyframe {
+  return {
+    right: hand(
+      [waterBaseHand.wrist[0], LANDMARKS.chin[1], z],
+      HANDSHAPES.threeFingerW,
+      waterBaseHand.palm,
+    ),
+    left: NEUTRAL.left,
+    t,
+    phase,
+  };
+}
+const WATER_DOUBLE_TAP: SignAnimation = {
+  status: "prototype",
+  duration: 0.82,
+  keyframes: [
+    waterTapFrame(0, 0.32, "prep"),
+    waterTapFrame(0.16, 0.40, "stroke"),
+    waterTapFrame(0.30, 0.32, "hold"),
+    waterTapFrame(0.46, 0.40, "stroke"),
+    waterTapFrame(0.60, 0.32, "retract"),
+    waterTapFrame(0.82, 0.32, "hold"),
+  ],
+};
+
+// Both Case-Preserved and Lowercase keys mapped for 100% reliable matching.
 export const SIGN_ANIMATIONS: Record<string, SignAnimation> = {
   ...RAW_ANIMATIONS,
   ...Object.fromEntries(Object.entries(RAW_ANIMATIONS).map(([k, v]) => [k.toLowerCase(), v])),
+  Water: WATER_DOUBLE_TAP,
+  water: WATER_DOUBLE_TAP,
 };
 
 export const LEGACY_WORDS = Object.keys(LEGACY_POSES);
