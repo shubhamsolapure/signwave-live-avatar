@@ -22,14 +22,14 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
     const candidate = token.textOnly
       ? undefined
       : token.word
-        ? getSignAnimation(token.word)
+        ? getSignAnimation(token.word) ?? letterAnimation(token.sourceWord || "")
         : token.letter
           ? letterAnimation(token.letter)
           : undefined;
-    // Generic legacy word poses and alphabet placeholders are prototypes, not verified ISL.
-    // Until a reviewed animation with provenance exists, keep the avatar neutral.
-    const animation = isReviewedAnimation(candidate) ? candidate : TEXT_ONLY_ANIMATION;
-    const displayOnly = !isReviewedAnimation(candidate) || Boolean(token.textOnly);
+    // Prototype gestures can play as illustrative demos, but are not verified ISL.
+    // Only unsupported scripts explicitly marked textOnly remain neutral.
+    const animation = token.textOnly ? TEXT_ONLY_ANIMATION : candidate ?? TEXT_ONLY_ANIMATION;
+    const displayOnly = Boolean(token.textOnly) || !candidate;
     const end = createSigningPose(); sampleKeyframes(animation, animation.duration, end);
     const pause = punctuationPause(token.punctuation);
     const final = index === tokens.length - 1;
@@ -37,7 +37,7 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
     const prep = displayOnly ? 0 : token.word ? 0.32 : 0.18;
     const duration = prep + animation.duration + 0.22 + pause;
     const label = (token.sourceWord ?? token.word ?? '').toLowerCase();
-    const nonManual = displayOnly ? 'none' : /\?/.test(token.punctuation ?? '') ? 'question' : ['no', 'not'].includes(label) ? 'negation' : label === 'yes' ? 'yes' : 'none';
+    const nonManual = displayOnly || !isReviewedAnimation(candidate) ? 'none' : /\?/.test(token.punctuation ?? '') ? 'question' : ['no', 'not'].includes(label) ? 'negation' : label === 'yes' ? 'yes' : 'none';
     items.push({ token, nonManual, animation, from, end, retract, start, duration, prep, pause });
     from = retract; start += duration;
   });
