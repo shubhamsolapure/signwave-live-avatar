@@ -177,9 +177,9 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     const envelope = Math.sin(Math.min(1, phase / Math.max(0.001, item?.duration ?? 1)) * Math.PI);
     const nod = grammar === 'yes' ? Math.sin(phase * 7) * 0.075 * envelope : grammar === 'question' ? -0.025 * envelope : 0;
     const shake = grammar === 'negation' ? Math.sin(phase * 7) * 0.085 * envelope : 0;
-    rotate(bones.current['Spine'], Math.sin(t * 1.25) * 0.007, 0, 0);
-    rotate(bones.current['Neck'], nod * 0.35, shake * 0.3, grammar === 'question' ? 0.025 * envelope : 0);
-    rotate(bones.current['Head'], nod, shake + Math.sin(t * 0.45) * 0.01, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
+    rotate(bones.current['spine'], Math.sin(t * 1.25) * 0.007, 0, 0);
+    rotate(bones.current['neck'], nod * 0.35, shake * 0.3, grammar === 'question' ? 0.025 * envelope : 0);
+    rotate(bones.current['head'], nod, shake + Math.sin(t * 0.45) * 0.01, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
     root.updateWorldMatrix(true, true);
     for (let i = 0; i < arms.current.length; i++) {
       const rig = arms.current[i], frame = rig.side < 0 ? pose.right : pose.left;
