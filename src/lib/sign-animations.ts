@@ -275,6 +275,26 @@ export const WORD_ANIMATION_SYNONYMS: Record<string, string> = {
   "kripya": "Please", "maaf": "Sorry",
 };
 
+/** A gesture is playable only after explicit review and provenance are recorded. */
+export function isReviewedAnimation(animation: SignAnimation | undefined): animation is SignAnimation {
+  if (!animation || animation.status !== "reviewed" || !animation.source?.trim()) return false;
+  if (!Number.isFinite(animation.duration) || animation.duration <= 0 || animation.keyframes.length < 2) return false;
+  let previous = -Infinity;
+  for (const frame of animation.keyframes) {
+    if (!Number.isFinite(frame.t) || frame.t < previous || frame.t < 0 || frame.t > animation.duration) return false;
+    previous = frame.t;
+    const values = [
+      ...frame.right.wrist, ...frame.left.wrist, ...frame.right.palm, ...frame.left.palm,
+      frame.right.handshape.thumb.opposition, frame.right.handshape.thumb.flexion,
+      frame.left.handshape.thumb.opposition, frame.left.handshape.thumb.flexion,
+      ...frame.right.handshape.fingers.flatMap((finger) => [finger.mcp, finger.pip, finger.dip, finger.spread]),
+      ...frame.left.handshape.fingers.flatMap((finger) => [finger.mcp, finger.pip, finger.dip, finger.spread]),
+    ];
+    if (!values.every(Number.isFinite)) return false;
+  }
+  return previous <= animation.duration;
+}
+
 export function getSignAnimation(word: string | null | undefined): SignAnimation | undefined {
   if (!word) return undefined;
   const clean = word.trim().toLowerCase();
@@ -290,7 +310,7 @@ export function getSignAnimation(word: string | null | undefined): SignAnimation
   return undefined;
 }
 
-// Articulated handshape mappings for alphabet fingerspelling so the 3D avatar visibly signs letters
+// Unreviewed prototype handshapes. They remain useful for development, but are not played as ISL fingerspelling.
 const LETTER_HANDSHAPES: Record<string, Handshape> = {
   A: HANDSHAPES.fist,
   B: HANDSHAPES.flat,
