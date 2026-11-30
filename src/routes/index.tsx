@@ -549,6 +549,9 @@ function Index() {
   }, [playing, idx, frames, mode, slowPlayback]);
 
   const go = (t = text) => {
+    // Every explicit translation opens the official video-reference view so
+    // the matching clip is visible immediately, even after using the 3D avatar.
+    setMode("hybrid");
     setVoiceError("");
     setTranslationNotice("");
     const f = toFrames(translate(t));
@@ -561,8 +564,8 @@ function Index() {
       setTranslationNotice("Enter a word or short message to get started.");
     } else if (f.length === 0) {
       setTranslationNotice("No words could be processed. Try a short phrase using letters and spaces.");
-    } else if (mode === "hybrid" && f.some((frame) => frame.video)) {
-      setTranslationNotice("Each word's reference video plays in sequence. Use Pause or Slow playback as needed.");
+    } else if (f.some((frame) => frame.video)) {
+      setTranslationNotice("Available official reference clips play in sequence. Words without a mapped clip show their dictionary or letter fallback.");
     }
   };
 
