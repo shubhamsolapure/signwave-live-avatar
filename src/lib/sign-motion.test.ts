@@ -36,15 +36,22 @@ describe('experimental signing math', () => {
     const invalid = { ...reviewed, keyframes: reviewed.keyframes.map((frame, index) => index === 1 ? { ...frame, t: -1 } : frame) };
     expect(isReviewedAnimation(invalid)).toBe(false);
   });
-  it('keeps unreviewed word and letter prototypes neutral in the avatar playback queue', () => {
+  it('plays unreviewed word and letter prototypes as illustrative avatar movements', () => {
     const q = buildPerformance([{ word: 'Hello' }, { word: null, letter: 'A', sourceWord: 'unknown' }]);
     expect(q.items).toHaveLength(2);
     for (const item of q.items) {
-      expect(item.animation.keyframes.at(-1)?.right.wrist).toEqual(NEUTRAL.right.wrist);
-      expect(item.animation.keyframes.at(-1)?.left.wrist).toEqual(NEUTRAL.left.wrist);
-      expect(item.end.right.wrist).toEqual(NEUTRAL.right.wrist);
-      expect(item.end.left.wrist).toEqual(NEUTRAL.left.wrist);
+      expect(item.animation.status).toBe('prototype');
+      expect(item.animation.keyframes.length).toBeGreaterThan(1);
+      expect(item.animation.keyframes[0].right.wrist).not.toEqual(NEUTRAL.right.wrist);
+      expect(item.nonManual).toBe('none');
     }
+  });
+  it('keeps explicitly text-only tokens in a neutral avatar hold', () => {
+    const q = buildPerformance([{ word: null, textOnly: true, sourceWord: 'अपरिचित' }]);
+    const player = createPlayer(), out = createSigningPose();
+    advancePlayer(q, player, 0.2, 1, true, out, {});
+    out.right.wrist.forEach((value, i) => expect(value).toBeCloseTo(NEUTRAL.right.wrist[i]));
+    out.left.wrist.forEach((value, i) => expect(value).toBeCloseTo(NEUTRAL.left.wrist[i]));
   });
   it('normalizes Mixamo hierarchy prefixes and reports missing hand joints', () => {
     expect(normalizeRigBoneName('Armature|mixamorig:RightHandIndex1')).toBe('righthandindex1');
