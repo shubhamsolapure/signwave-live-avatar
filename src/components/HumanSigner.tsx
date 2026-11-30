@@ -5,13 +5,22 @@ import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import model from '@/assets/signer_man.glb.asset.json';
 import { createIKResult, safeWrist, solveTwoBoneIK, type Vec3 } from '@/lib/sign-motion';
+import { inspectSignerRig, normalizeRigBoneName, type SignerRigReport } from '@/lib/sign-rig';
 import type { SigningPose } from '@/lib/sign-animations';
 import type { Performance, PlayerState } from '@/lib/sign-performance';
 
 type BoneRig = { bone: THREE.Bone; rest: THREE.Quaternion };
 type ArmRig = { side: number; arm: THREE.Bone; forearm: THREE.Bone; hand: THREE.Bone; upper: number; lower: number; upright: THREE.Quaternion; fingers: (BoneRig | undefined)[][]; thumb: (BoneRig | undefined)[]; shoulder: Vec3; target: Vec3; pole: Vec3; ik: ReturnType<typeof createIKResult> };
 const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
-const SIDES = ['Right', 'Left'] as const;
+const SIDES = ['right', 'left'] as const;
+function isDescendantOf(child: THREE.Object3D, ancestor: THREE.Object3D): boolean {
+  let node: THREE.Object3D | null = child;
+  while (node) {
+    if (node === ancestor) return true;
+    node = node.parent;
+  }
+  return false;
+}
 /** This GLB exposes mouthOpen/mouthSmile only. Neither is used for invented grammar. */
 export default function HumanSigner({ pose, player, queue }: { pose: SigningPose; player: RefObject<PlayerState>; queue: Performance }) {
   const { scene } = useGLTF(model.url);
@@ -26,6 +35,7 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     const css = getComputedStyle(document.documentElement);
     const colors = { hair: css.getPropertyValue('--signer-hair').trim(), shirt: css.getPropertyValue('--signer-shirt').trim(), trousers: css.getPropertyValue('--signer-trousers').trim(), shoes: css.getPropertyValue('--signer-shoes').trim() };
     const owned: THREE.Material[] = [];
+    const rigBoneNames: string[] = [];
 
     // Classify meshes relative to the full model so generic GLB names such as
     // "Outfit" or "Clothing" still receive a visible, consistent outfit.
@@ -82,7 +92,10 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
         const first = styled[0];
         if (first) o.material = Array.isArray(o.material) ? styled : first;
       }
-      if (o instanceof THREE.Bone) bones.current[o.name.replace(/^mixamorig:?/, '')] = { bone: o, rest: o.quaternion.clone() };
+      if (o instanceof THREE.Bone) {
+        rigBoneNames.push(o.name);
+        bones.current[normalizeRigBoneName(o.name)] = { bone: o, rest: o.quaternion.clone() };
+      }
     });
 
     // Preserve the original full-body framing and model scale.
@@ -95,22 +108,51 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     }
 
     root.updateWorldMatrix(true, true);
+    const rigReport: SignerRigReport = inspectSignerRig(rigBoneNames);
+    const debugWindow = window as unknown as { __signerRigReport?: SignerRigReport };
+    debugWindow.__signerRigReport = rigReport;
+    if (!rigReport.canAnimateBothHands) {
+      console.warn('[SignWave] The loaded GLB does not expose a complete articulated rig for both hands.', rigReport);
+    }
+
     arms.current = [];
     for (let i = 0; i < SIDES.length; i++) {
-      const name = SIDES[i], arm = bones.current[`${name}Arm`]?.bone, forearm = bones.current[`${name}ForeArm`]?.bone, wrist = bones.current[`${name}Hand`]?.bone;
+      const name = SIDES[i];
+      const arm = bones.current[`${name}arm`]?.bone;
+      const forearm = bones.current[`${name}forearm`]?.bone;
+      const wrist = bones.current[`${name}hand`]?.bone;
       if (!arm || !forearm || !wrist) continue;
+      // Bone names alone are insufficient: each arm segment must be in the live skeleton hierarchy.
+      if (!isDescendantOf(forearm, arm) || !isDescendantOf(wrist, forearm)) {
+        console.warn(`[SignWave] Skipping disconnected ${name} arm bones; no placeholder animation will be used.`);
+        continue;
+      }
       arm.getWorldPosition(tmp.a); forearm.getWorldPosition(tmp.b); wrist.getWorldPosition(tmp.c);
       const upper = tmp.a.distanceTo(tmp.b), lower = tmp.b.distanceTo(tmp.c);
       wrist.getWorldQuaternion(tmp.world);
-      // Align the rig's rest finger direction upward, preserving its own palm basis.
+      // Derive a stable upright basis from the actual wrist rest orientation.
       tmp.d.set(0, 1, 0).applyQuaternion(tmp.world).normalize();
       tmp.q.setFromUnitVectors(tmp.d, tmp.b.set(0, 1, 0)).multiply(tmp.world);
       const upright = tmp.q.clone();
       arms.current.push({ side: i === 0 ? -1 : 1, arm, forearm, hand: wrist, upper, lower, upright,
-        fingers: FINGERS.map((finger) => [1, 2, 3].map((joint) => bones.current[`${name}Hand${finger}${joint}`])),
-        thumb: [1, 2, 3].map((joint) => bones.current[`${name}HandThumb${joint}`]), shoulder: [0, 0, 0], target: [0, 0, 0], pole: [0, 0, 0], ik: createIKResult() });
+        fingers: FINGERS.map((finger) => {
+          const chain = [1, 2, 3].map((joint) => bones.current[`${name}hand${finger.toLowerCase()}${joint}`]);
+          return chain.every(Boolean) && isDescendantOf(chain[1]!.bone, chain[0]!.bone) && isDescendantOf(chain[2]!.bone, chain[1]!.bone)
+            && isDescendantOf(chain[0]!.bone, wrist)
+            ? chain : [undefined, undefined, undefined];
+        }),
+        thumb: (() => {
+          const chain = [1, 2, 3].map((joint) => bones.current[`${name}handthumb${joint}`]);
+          return chain.every(Boolean) && isDescendantOf(chain[1]!.bone, chain[0]!.bone) && isDescendantOf(chain[2]!.bone, chain[1]!.bone)
+            && isDescendantOf(chain[0]!.bone, wrist)
+            ? chain : [undefined, undefined, undefined];
+        })(), shoulder: [0, 0, 0], target: [0, 0, 0], pole: [0, 0, 0], ik: createIKResult() });
     }
-    return () => { for (const mat of owned) mat.dispose(); arms.current = []; bones.current = {}; ready.current = false; };
+    return () => {
+      for (const mat of owned) mat.dispose();
+      if (debugWindow.__signerRigReport === rigReport) delete debugWindow.__signerRigReport;
+      arms.current = []; bones.current = {}; ready.current = false;
+    };
   }, [root, tmp]);
 
   function rotate(rig: BoneRig | undefined, x: number, y: number, z: number): void {
@@ -128,7 +170,6 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     bone.quaternion.copy(tmp.q); bone.updateWorldMatrix(false, true);
   }
   useFrame(({ clock, gl }, delta) => {
-    if (!arms.current.length) return;
     const t = cosmetic.current ? clock.elapsedTime : 0;
     const item = queue.items[player.current.index];
     const grammar = item?.nonManual ?? 'none';
@@ -136,9 +177,9 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     const envelope = Math.sin(Math.min(1, phase / Math.max(0.001, item?.duration ?? 1)) * Math.PI);
     const nod = grammar === 'yes' ? Math.sin(phase * 7) * 0.075 * envelope : grammar === 'question' ? -0.025 * envelope : 0;
     const shake = grammar === 'negation' ? Math.sin(phase * 7) * 0.085 * envelope : 0;
-    rotate(bones.current['Spine'], Math.sin(t * 1.25) * 0.007, 0, 0);
-    rotate(bones.current['Neck'], nod * 0.35, shake * 0.3, grammar === 'question' ? 0.025 * envelope : 0);
-    rotate(bones.current['Head'], nod, shake + Math.sin(t * 0.45) * 0.01, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
+    rotate(bones.current['spine'], Math.sin(t * 1.25) * 0.007, 0, 0);
+    rotate(bones.current['neck'], nod * 0.35, shake * 0.3, grammar === 'question' ? 0.025 * envelope : 0);
+    rotate(bones.current['head'], nod, shake + Math.sin(t * 0.45) * 0.01, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
     root.updateWorldMatrix(true, true);
     for (let i = 0; i < arms.current.length; i++) {
       const rig = arms.current[i], frame = rig.side < 0 ? pose.right : pose.left;

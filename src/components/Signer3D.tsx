@@ -12,9 +12,20 @@ export type AvatarProps = PlayerEvents & { sequence: SequenceToken[]; position: 
 function CameraRig({ close }: { close: boolean }) {
   const look = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
-    const aspect = size.width / size.height;
-    camera.position.set(0, close ? 1.28 : 0.9, (close ? 2.6 : 3.8) * Math.max(1, 0.9 / aspect));
-    look.set(0, close ? 1.27 : 0.88, 0); camera.lookAt(look);
+    const aspect = Math.max(0.35, size.width / Math.max(1, size.height));
+    const perspective = camera instanceof THREE.PerspectiveCamera ? camera : null;
+    const halfFovTangent = Math.tan(THREE.MathUtils.degToRad(perspective?.fov ?? 32) / 2);
+    // The signer uses a normalized 1.7-unit body and wrist targets up to ±0.55.
+    // Fit both hands horizontally as well as the chosen body height, especially in portrait layouts.
+    const signingWidth = 1.38;
+    const framingHeight = close ? 1.22 : 1.88;
+    const horizontalDistance = signingWidth / (2 * halfFovTangent * aspect);
+    const verticalDistance = framingHeight / (2 * halfFovTangent);
+    const minDistance = close ? 2.65 : 3.35;
+    const distance = Math.max(horizontalDistance, verticalDistance, minDistance);
+    camera.position.set(0, close ? 1.24 : 0.9, distance);
+    look.set(0, close ? 1.22 : 0.88, 0);
+    camera.lookAt(look);
   }, -3);
   return null;
 }

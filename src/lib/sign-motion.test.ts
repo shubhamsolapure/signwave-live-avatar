@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { minimumJerk, blendVector, createIKResult, solveTwoBoneIK, safeWrist } from './sign-motion';
-import { SIGN_ANIMATIONS, LEGACY_WORDS, createSigningPose, sampleKeyframes, NEUTRAL, letterAnimation } from './sign-animations';
+import { inspectSignerRig, normalizeRigBoneName } from './sign-rig';
+import { SIGN_ANIMATIONS, LEGACY_WORDS, createSigningPose, sampleKeyframes, NEUTRAL, letterAnimation, isReviewedAnimation } from './sign-animations';
 import { buildPerformance, createPlayer, advancePlayer, punctuationPause } from './sign-performance';
 describe('experimental signing math', () => {
   it('minimum jerk has bounded endpoints and midpoint', () => { expect(minimumJerk(-1)).toBe(0); expect(minimumJerk(1)).toBe(1); expect(minimumJerk(0.5)).toBe(0.5); expect(minimumJerk(2)).toBe(1); });
@@ -14,7 +15,7 @@ describe('experimental signing math', () => {
     expect(Object.values(SIGN_ANIMATIONS).every((sign) => sign.status === 'prototype')).toBe(true);
   });
   it('samples endpoints and intermediate keyframes', () => { const sign=SIGN_ANIMATIONS['Hello']; const out=createSigningPose(); sampleKeyframes(sign,-1,out); expect(out.right.wrist).toEqual(sign.keyframes[0].right.wrist); sampleKeyframes(sign,99,out); expect(out.right.wrist).toEqual(sign.keyframes[sign.keyframes.length-1].right.wrist); sampleKeyframes(sign,0.1,out); expect(out.right.wrist.every(Number.isFinite)).toBe(true); });
-  it('builds finite two-hand prototype poses for all 26 letters', () => {
+  it('keeps the prototype letter-shape data available for development only', () => {
     for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
       const animation = letterAnimation(letter);
       expect(animation.status).toBe('prototype');
@@ -24,6 +25,42 @@ describe('experimental signing math', () => {
       expect(final?.left.handshape.fingers).toHaveLength(4);
       expect([...final!.right.wrist, ...final!.left.wrist].every(Number.isFinite)).toBe(true);
     }
+  });
+  it('requires review status, source provenance, ordered keyframes and finite values', () => {
+    const prototype = SIGN_ANIMATIONS.Hello;
+    expect(isReviewedAnimation(prototype)).toBe(false);
+    const reviewed = { ...prototype, status: 'reviewed' as const, source: 'review-fixture' };
+    expect(isReviewedAnimation(reviewed)).toBe(true);
+    expect(isReviewedAnimation({ ...reviewed, source: '' })).toBe(false);
+    expect(isReviewedAnimation({ ...reviewed, keyframes: [] })).toBe(false);
+    const invalid = { ...reviewed, keyframes: reviewed.keyframes.map((frame, index) => index === 1 ? { ...frame, t: -1 } : frame) };
+    expect(isReviewedAnimation(invalid)).toBe(false);
+  });
+  it('keeps unreviewed word and letter prototypes neutral in the avatar playback queue', () => {
+    const q = buildPerformance([{ word: 'Hello' }, { word: null, letter: 'A', sourceWord: 'unknown' }]);
+    expect(q.items).toHaveLength(2);
+    for (const item of q.items) {
+      expect(item.animation.keyframes.at(-1)?.right.wrist).toEqual(NEUTRAL.right.wrist);
+      expect(item.animation.keyframes.at(-1)?.left.wrist).toEqual(NEUTRAL.left.wrist);
+      expect(item.end.right.wrist).toEqual(NEUTRAL.right.wrist);
+      expect(item.end.left.wrist).toEqual(NEUTRAL.left.wrist);
+    }
+  });
+  it('normalizes Mixamo hierarchy prefixes and reports missing hand joints', () => {
+    expect(normalizeRigBoneName('Armature|mixamorig:RightHandIndex1')).toBe('righthandindex1');
+    const names = ['RightArm', 'RightForeArm', 'RightHand', 'LeftArm', 'LeftForeArm', 'LeftHand'];
+    for (const side of ['Right', 'Left']) {
+      for (const finger of ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb']) {
+        for (const joint of [1, 2, 3]) names.push(`${side}Hand${finger}${joint}`);
+      }
+    }
+    const complete = inspectSignerRig(names);
+    expect(complete.canAnimateArms).toBe(true);
+    expect(complete.canAnimateBothHands).toBe(true);
+    expect(complete.missingBones).toEqual([]);
+    const partial = inspectSignerRig(names.filter((name) => name !== 'RightHandPinky2'));
+    expect(partial.canAnimateBothHands).toBe(false);
+    expect(partial.missingBones).toContain('righthandpinky2');
   });
   it('keeps unsupported-script slots neutral instead of inventing a gesture', () => {
     const q = buildPerformance([{ word: null, textOnly: true, sourceWord: 'अपरिचित' }]);

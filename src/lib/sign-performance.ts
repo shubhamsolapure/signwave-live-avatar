@@ -1,4 +1,4 @@
-import { blendPose, createSigningPose, letterAnimation, NEUTRAL, sampleKeyframes, getSignAnimation, type SignAnimation, type SigningPose } from './sign-animations';
+import { blendPose, createSigningPose, letterAnimation, NEUTRAL, sampleKeyframes, getSignAnimation, isReviewedAnimation, type SignAnimation, type SigningPose } from './sign-animations';
 
 export type SequenceToken = { word: string | null; letter?: string; punctuation?: string; sourceWord?: string; textOnly?: boolean };
 export type PerformanceItem = { token: SequenceToken; nonManual: 'question' | 'negation' | 'yes' | 'none'; animation: SignAnimation; from: SigningPose; end: SigningPose; retract: SigningPose; start: number; duration: number; prep: number; pause: number };
@@ -19,19 +19,25 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
   const items: PerformanceItem[] = [];
   let from = NEUTRAL, start = 0;
   tokens.forEach((token, index) => {
-    const animation = token.textOnly
-      ? TEXT_ONLY_ANIMATION
+    const candidate = token.textOnly
+      ? undefined
       : token.word
-        ? getSignAnimation(token.word) ?? letterAnimation(token.sourceWord || '')
-        : letterAnimation(token.letter ?? '');
+        ? getSignAnimation(token.word)
+        : token.letter
+          ? letterAnimation(token.letter)
+          : undefined;
+    // Generic legacy word poses and alphabet placeholders are prototypes, not verified ISL.
+    // Until a reviewed animation with provenance exists, keep the avatar neutral.
+    const animation = isReviewedAnimation(candidate) ? candidate : TEXT_ONLY_ANIMATION;
+    const displayOnly = !isReviewedAnimation(candidate) || Boolean(token.textOnly);
     const end = createSigningPose(); sampleKeyframes(animation, animation.duration, end);
     const pause = punctuationPause(token.punctuation);
     const final = index === tokens.length - 1;
     const retract = createSigningPose(); blendPose(end, NEUTRAL, pause > 0 || final ? 1 : 0.22, retract);
-    const prep = token.textOnly ? 0 : token.word ? 0.32 : 0.18;
+    const prep = displayOnly ? 0 : token.word ? 0.32 : 0.18;
     const duration = prep + animation.duration + 0.22 + pause;
     const label = (token.sourceWord ?? token.word ?? '').toLowerCase();
-    const nonManual = /\?/.test(token.punctuation ?? '') ? 'question' : ['no', 'not'].includes(label) ? 'negation' : label === 'yes' ? 'yes' : 'none';
+    const nonManual = displayOnly ? 'none' : /\?/.test(token.punctuation ?? '') ? 'question' : ['no', 'not'].includes(label) ? 'negation' : label === 'yes' ? 'yes' : 'none';
     items.push({ token, nonManual, animation, from, end, retract, start, duration, prep, pause });
     from = retract; start += duration;
   });
