@@ -57,7 +57,7 @@ export function inspectSignerRig(boneNames: Iterable<string>): SignerRigReport {
       hand,
       fingers,
       hasArmChain: arm && forearm && hand,
-      hasCompleteHand: FINGERS.every((finger) => fingers[finger].every(Boolean)),
+      hasCompleteHand: hand && FINGERS.every((finger) => fingers[finger].every(Boolean)),
     };
   };
 
@@ -67,7 +67,7 @@ export function inspectSignerRig(boneNames: Iterable<string>): SignerRigReport {
     boneCount: names.size,
     sides: { right, left },
     canAnimateArms: right.hasArmChain && left.hasArmChain,
-    canAnimateBothHands: right.hasCompleteHand && left.hasCompleteHand,
+    canAnimateBothHands: right.hasArmChain && left.hasArmChain && right.hasCompleteHand && left.hasCompleteHand,
     missingBones,
   };
 }
