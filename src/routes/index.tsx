@@ -20,7 +20,7 @@ import {
   Volume2,
   Globe,
 } from "lucide-react";
-import { SIGN_ANIMATIONS, getSignAnimation } from "@/lib/sign-animations";
+import { SIGN_ANIMATIONS, getSignAnimation, isReviewedAnimation } from "@/lib/sign-animations";
 import type { SequenceToken } from "@/lib/sign-performance";
 import ISLGloss from "@/components/ISLGloss";
 import Navbar from "@/components/Navbar";
@@ -185,6 +185,7 @@ function toFrames(steps: Step[]): Frame[] {
     s.kind === "sign"
       ? [{
           label: s.sign.word,
+          sourceWord: s.source,
           big: s.sign.emoji,
           how: s.sign.how,
           verified: Boolean(s.sign.video),
@@ -199,6 +200,7 @@ function toFrames(steps: Step[]): Frame[] {
       : DEF_ISL_VIDEO_LOOKUPS[s.source.toLowerCase()]
         ? [{
             label: s.source,
+            sourceWord: s.source,
             big: s.source.toUpperCase(),
             how: DEF_ISL_VIDEO_LOOKUPS[s.source.toLowerCase()].label,
             verified: false,
@@ -223,7 +225,7 @@ function toFrames(steps: Step[]): Frame[] {
         : s.letters.map((l, i) => ({
             label: `Spell "${s.source}" · ${i + 1}/${s.letters.length}`,
             big: l,
-            how: `Articulated fingerspelling handshape for ${l}.`,
+            how: `Showing the letter ${l} on screen. No reviewed 3D ISL fingerspelling animation is available, so the avatar stays neutral.`,
             verified: false,
             validatedAnimation: false,
             word: null,
@@ -243,12 +245,12 @@ function toAvatarFrames(message: string): Frame[] {
       if (frame.textOnly) return [frame];
       if (!frame.word && /^[A-Za-z0-9]$/.test(frame.big)) return [frame];
 
-      const candidate = frame.word || frame.label;
+      const candidate = frame.sourceWord || frame.word || frame.label;
       const anim = getSignAnimation(candidate);
-      if (anim) {
-        return [{ ...frame, word: candidate, validatedAnimation: false }];
+      if (isReviewedAnimation(anim)) {
+        return [{ ...frame, word: frame.word || candidate, validatedAnimation: true }];
       }
-      const raw = (frame.word || frame.label || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const raw = candidate.toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (!raw) {
         const preserved = frame.word || frame.label || "";
         return [{
@@ -269,7 +271,7 @@ function toAvatarFrames(message: string): Frame[] {
         sourceWord: frame.word || frame.label || "",
         big: letter,
         label: `Spell "${frame.word || frame.label}" · ${i + 1}/${letters.length}`,
-        how: `Articulated two-hand fingerspelling for ${letter}.`,
+        how: `Showing letter ${letter} on screen. No reviewed 3D ISL fingerspelling animation is available, so the avatar stays neutral.`,
         validatedAnimation: false,
       }));
     });
@@ -622,9 +624,10 @@ function Index() {
     if (mode === "hybrid" && cur?.word && !cur?.video && !/^[A-Za-z0-9]+$/.test(cur.word)) return "Text preserved · dictionary lookup needed";
     if (mode === "hybrid" && cur?.validatedAnimation) return "ISL animation reviewed and validated";
     if (mode === "hybrid" && cur?.video) return "Official reference video · confirm sign & context";
-    if (mode === "avatar" && cur?.word && cur?.video) return "3D Prototype · Official clip available";
-    if (mode === "avatar" && cur?.word) return "Experimental 3D gesture · confirm with ISLRTC";
-    return "Fingerspelling · two-hand alphabet";
+    if (mode === "avatar" && cur?.word && cur?.video) return "Video match · no reviewed 3D animation";
+    if (mode === "avatar" && cur?.word) return "3D animation unavailable · use text fallback";
+    if (mode === "avatar") return "On-screen letter fallback · avatar neutral";
+    return "Fingerspelling · official video reference";
   })();
 
   const currentActiveWord =
@@ -712,29 +715,16 @@ function Index() {
                           </a>
                         </div>
                       ) : !cur.word ? (
-                        <>
-                          <iframe
-                            key="isl-alphabet-reference"
-                            className="h-full w-full bg-black"
-                            title="Human ISL alphabet fingerspelling reference"
-                            allow="autoplay; encrypted-media; picture-in-picture"
-                            allowFullScreen
-                            src={`https://www.youtube-nocookie.com/embed/${ISLRTC_ALPHABET_VIDEO}?autoplay=1&mute=1&controls=1&rel=0&modestbranding=1&playsinline=1`}
-                          />
-                          <a
-                            className="absolute top-3 right-3 rounded-full bg-background/95 px-3 py-1.5 text-xs font-semibold text-foreground shadow hover:bg-background transition-colors"
-                            href={`https://www.youtube.com/watch?v=${ISLRTC_ALPHABET_VIDEO}`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            Alphabet Lesson ↗
-                          </a>
-                          <div className="absolute bottom-3 left-3 right-3 rounded-2xl bg-background/95 p-3 text-center shadow border backdrop-blur">
-                            <span className="font-display text-4xl font-bold text-foreground">{cur.big}</span>
-                            <p className="font-semibold text-foreground text-sm">Fingerspelling · “{cur.label.replace(/^Spell ["“]|["”] ·.*$/g, "")}”</p>
-                            <p className="text-xs text-muted-foreground">Fingerspelling letter from two-handed ISL alphabet.</p>
-                          </div>
-                        </>
+                        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+                          <span className="font-display text-7xl font-bold text-foreground">{cur.big}</span>
+                          <p className="font-semibold text-foreground">{cur.label}</p>
+                          <p className="max-w-md text-xs text-muted-foreground">
+                            {cur.how} The 3D avatar remains neutral until this letter has a reviewed, source-backed animation.
+                          </p>
+                          <button type="button" className="chip text-xs" onClick={() => changeMode("hybrid")}>
+                            Open official alphabet video reference ↗
+                          </button>
+                        </div>
                       ) : (
                         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                           <span className="font-display text-6xl text-foreground">{cur.big}</span>
