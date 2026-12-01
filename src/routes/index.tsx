@@ -246,7 +246,7 @@ function toAvatarFrames(message: string): Frame[] {
       // These frames already represent one letter; never re-expand their
       // descriptive label into unrelated characters.
       if (frame.textOnly) return [frame];
-      if (!frame.word && /^[A-Za-z0-9]$/.test(frame.big)) return [frame];
+      if (!frame.word && /^[A-Za-z0-9]$/.test(frame.big)) return [{ ...frame, how: `On-screen letter ${frame.big} only; no reviewed ISL fingerspelling motion is available. The avatar remains neutral. Use the official alphabet video reference for accurate handshapes.` }];
 
       const candidate = frame.sourceWord || frame.word || frame.label;
       const anim = getSignAnimation(candidate);
@@ -259,7 +259,7 @@ function toAvatarFrames(message: string): Frame[] {
           illustrativeAnimation: !reviewed,
           how: reviewed
             ? frame.how
-            : `${frame.how} This 3D movement is an illustrative prototype, not a verified ISL sign. Use the official video reference for accurate signing.`,
+            : 'No reviewed 3D motion is available. The prototype is NOT validated ISL and is not motion-captured; the avatar remains neutral. Use the official video reference for accurate signing.',
         }];
       }
       const raw = candidate.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -283,7 +283,7 @@ function toAvatarFrames(message: string): Frame[] {
         sourceWord: frame.word || frame.label || "",
         big: letter,
         label: `Spell "${frame.word || frame.label}" · ${i + 1}/${letters.length}`,
-        how: `Illustrative prototype movement for letter ${letter}; this is not verified ISL fingerspelling. Use the official alphabet video reference for accurate handshapes.`,
+        how: `On-screen letter ${letter} only; no reviewed ISL fingerspelling motion is available. The avatar remains neutral. Use the official alphabet video reference for accurate handshapes.`,
         validatedAnimation: false,
         illustrativeAnimation: true,
       }));
@@ -336,6 +336,7 @@ function Index() {
   const [frames, setFrames] = useState<Frame[]>([]);
   const [avatarFrames, setAvatarFrames] = useState<Frame[]>([]);
   const [avatarRevision, setAvatarRevision] = useState(0);
+  const avatarCompleted = useRef(false);
   const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [listening, setListening] = useState(false);
@@ -570,6 +571,7 @@ function Index() {
     setFrames(f);
     setAvatarFrames(toAvatarFrames(t));
     setAvatarRevision((r) => r + 1);
+    avatarCompleted.current = false;
     setIdx(0);
     setPlaying(f.length > 0);
     if (!t.trim()) {
@@ -607,12 +609,14 @@ function Index() {
   );
 
   const seek = (index: number, play = false) => {
+    avatarCompleted.current = false;
     setIdx(index);
     setPlaying(play);
     setAvatarRevision((r) => r + 1);
   };
 
   const changeMode = (next: "avatar" | "hybrid") => {
+    avatarCompleted.current = false;
     setMode(next);
     setIdx(0);
     setAvatarRevision((r) => r + 1);
@@ -641,7 +645,8 @@ function Index() {
     if (mode === "hybrid" && cur?.word && !cur?.video && !/^[A-Za-z0-9]+$/.test(cur.word)) return "Text preserved · dictionary lookup needed";
     if (mode === "hybrid" && cur?.validatedAnimation) return "ISL animation reviewed and validated";
     if (mode === "hybrid" && cur?.video) return "Official reference video · confirm sign & context";
-    if (mode === "avatar" && cur?.illustrativeAnimation) return "Illustrative 3D movement · not verified ISL";
+    if (mode === "avatar" && cur?.validatedAnimation) return "Reviewed 3D motion · source recorded";
+    if (mode === "avatar" && cur?.illustrativeAnimation) return "No reviewed 3D motion · not verified ISL · avatar neutral";
     if (mode === "avatar" && cur?.word && cur?.video) return "Video match · no reviewed 3D animation";
     if (mode === "avatar" && cur?.word) return "3D animation unavailable · use text fallback";
     if (mode === "avatar") return "On-screen letter fallback · avatar neutral";
@@ -796,7 +801,7 @@ function Index() {
                           speed={slowPlayback ? 1 / 1.8 : 1}
                           onSignStart={setIdx}
                           onSignComplete={() => {}}
-                          onSequenceComplete={() => setPlaying(false)}
+                          onSequenceComplete={() => { avatarCompleted.current = true; setPlaying(false); }}
                         />
                       </Suspense>
                     </Signer3DErrorBoundary>
@@ -883,7 +888,7 @@ function Index() {
                         size="icon"
                         className="rounded-xl h-9 w-9"
                         onClick={() => {
-                          if (idx >= displayFrames.length - 1 && !playing) seek(0, true);
+                          if (!playing && (mode === "avatar" ? avatarCompleted.current : idx >= displayFrames.length - 1)) seek(0, true);
                           else setPlaying(!playing);
                         }}
                         aria-label={playing ? "Pause" : "Play"}

@@ -1,7 +1,7 @@
 import { blendPose, createSigningPose, letterAnimation, NEUTRAL, sampleKeyframes, getSignAnimation, isReviewedAnimation, type SignAnimation, type SigningPose } from './sign-animations';
 
 export type SequenceToken = { word: string | null; letter?: string; punctuation?: string; sourceWord?: string; textOnly?: boolean };
-export type PerformanceItem = { token: SequenceToken; nonManual: 'question' | 'negation' | 'yes' | 'none'; animation: SignAnimation; from: SigningPose; end: SigningPose; retract: SigningPose; start: number; duration: number; prep: number; pause: number };
+export type PerformanceItem = { token: SequenceToken; supported: boolean; nonManual: 'question' | 'negation' | 'yes' | 'none'; animation: SignAnimation; from: SigningPose; end: SigningPose; retract: SigningPose; start: number; duration: number; prep: number; pause: number };
 export type Performance = { items: PerformanceItem[]; duration: number };
 // A preserved non-Latin word gets a neutral hold, never a fabricated gesture.
 const TEXT_ONLY_ANIMATION: SignAnimation = {
@@ -22,23 +22,21 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
     const candidate = token.textOnly
       ? undefined
       : token.word
-        ? getSignAnimation(token.word) ?? letterAnimation(token.sourceWord || "")
+        ? getSignAnimation(token.word)
         : token.letter
           ? letterAnimation(token.letter)
           : undefined;
-    // Prototype gestures can play as illustrative demos, but are not verified ISL.
-    // Only unsupported scripts explicitly marked textOnly remain neutral.
-    const animation = token.textOnly ? TEXT_ONLY_ANIMATION : candidate ?? TEXT_ONLY_ANIMATION;
-    const displayOnly = Boolean(token.textOnly) || !candidate;
+    // Official clip availability never promotes a procedural motion to reviewed.
+    const supported = !token.textOnly && isReviewedAnimation(candidate);
+    const animation = supported ? candidate : TEXT_ONLY_ANIMATION;
     const end = createSigningPose(); sampleKeyframes(animation, animation.duration, end);
     const pause = punctuationPause(token.punctuation);
     const final = index === tokens.length - 1;
     const retract = createSigningPose(); blendPose(end, NEUTRAL, pause > 0 || final ? 1 : 0.22, retract);
-    const prep = displayOnly ? 0 : token.word ? 0.32 : 0.18;
+    const prep = supported ? token.word ? 0.32 : 0.18 : 0.22;
     const duration = prep + animation.duration + 0.22 + pause;
-    const label = (token.sourceWord ?? token.word ?? '').toLowerCase();
-    const nonManual = displayOnly || !isReviewedAnimation(candidate) ? 'none' : /\?/.test(token.punctuation ?? '') ? 'question' : ['no', 'not'].includes(label) ? 'negation' : label === 'yes' ? 'yes' : 'none';
-    items.push({ token, nonManual, animation, from, end, retract, start, duration, prep, pause });
+    // Do not infer linguistic head movements from a word label without reviewed cue data.
+    items.push({ token, supported, nonManual: 'none', animation, from, end, retract, start, duration, prep, pause });
     from = retract; start += duration;
   });
   return { items, duration: start };
@@ -50,23 +48,38 @@ export function samplePerformance(item: PerformanceItem, time: number, out: Sign
   else if (time <= item.prep + item.animation.duration) sampleKeyframes(item.animation, time - item.prep, out);
   else blendPose(item.end, item.retract, Math.min(1, (time - item.prep - item.animation.duration) / 0.22), out);
 }
-export type PlayerState = { index: number; time: number; started: boolean; completed: boolean; elapsed: number };
-export function createPlayer(index = 0): PlayerState { return { index, time: 0, started: false, completed: false, elapsed: 0 }; }
+export type PlayerState = { index: number; time: number; started: boolean; completed: boolean; elapsed: number; transitionFrom: SigningPose | null; transitionTime: number };
+export function createPlayer(index = 0, from?: SigningPose): PlayerState {
+  const transitionFrom = from ? createSigningPose() : null;
+  if (from && transitionFrom) blendPose(from, from, 0, transitionFrom);
+  return { index: Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0, time: 0, started: false, completed: false, elapsed: 0, transitionFrom, transitionTime: 0 };
+}
 export type PlayerEvents = { onSignStart?: (index: number) => void; onSignComplete?: (index: number) => void; onSequenceComplete?: () => void };
 /** Single clock; can also fixed-step in tests/dev tools. No timers or per-step allocations. */
 export function advancePlayer(queue: Performance, state: PlayerState, dt: number, speed: number, playing: boolean, out: SigningPose, events: PlayerEvents): void {
+  if (queue.items.length === 0) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }
+  state.index = clampIndex(state.index, queue.items.length);
   let item = queue.items[state.index];
-  if (!item) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }
+  if (!item) return;
   if (!state.started) { state.started = true; events.onSignStart?.(state.index); }
-  if (playing && !state.completed) state.time += Math.max(0, dt) * Math.max(0.1, speed);
+  const step = playing && !state.completed && Number.isFinite(dt) && Number.isFinite(speed)
+    ? Math.max(0, dt) * Math.max(0, speed) : 0;
+  state.time += step; state.transitionTime += step;
   while (state.time >= item.duration && !state.completed) {
     state.time -= item.duration; events.onSignComplete?.(state.index);
     if (state.index >= queue.items.length - 1) {
       state.completed = true; state.time = item.duration; events.onSequenceComplete?.(); break;
     }
-    state.index++; item = queue.items[state.index]; events.onSignStart?.(state.index);
+     state.index++; item = queue.items[state.index];
+     if (!item) return;
+     events.onSignStart?.(state.index);
   }
   state.elapsed = item.start + state.time;
-  // A paused manual seek previews the stroke rather than an unrelated previous word.
-  samplePerformance(item, !playing && state.time === 0 ? item.prep : state.time, out);
+  samplePerformance(item, state.time, out);
+  if (state.transitionFrom && state.transitionTime < 0.18 && !state.completed) {
+    blendPose(state.transitionFrom, out, state.transitionTime / 0.18, out);
+  } else state.transitionFrom = null;
+}
+function clampIndex(index: number, length: number): number {
+  return Number.isFinite(index) ? Math.max(0, Math.min(length - 1, Math.floor(index))) : 0;
 }

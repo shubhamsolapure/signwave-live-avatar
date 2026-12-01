@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { minimumJerk, blendVector, createIKResult, solveTwoBoneIK, safeWrist } from './sign-motion';
-import { inspectSignerRig, normalizeRigBoneName } from './sign-rig';
-import { SIGN_ANIMATIONS, LEGACY_WORDS, createSigningPose, sampleKeyframes, NEUTRAL, letterAnimation, isReviewedAnimation, LANDMARKS } from './sign-animations';
+import { minimumJerk, blendOrientation, blendVector, createIKResult, solveTwoBoneIK, safeWrist } from './sign-motion';
+import { inspectSignerRig, isConnectedRigChain, normalizeRigBoneName, type RigNode } from './sign-rig';
+import { SIGN_ANIMATIONS, LEGACY_WORDS, blendPose, createSigningPose, sampleKeyframes, NEUTRAL, letterAnimation, isReviewedAnimation, LANDMARKS } from './sign-animations';
 import { buildPerformance, createPlayer, advancePlayer, punctuationPause } from './sign-performance';
 describe('experimental signing math', () => {
   it('minimum jerk has bounded endpoints and midpoint', () => { expect(minimumJerk(-1)).toBe(0); expect(minimumJerk(1)).toBe(1); expect(minimumJerk(0.5)).toBe(0.5); expect(minimumJerk(2)).toBe(1); });
@@ -38,26 +38,33 @@ describe('experimental signing math', () => {
       const final = animation.keyframes[animation.keyframes.length - 1];
       expect(final?.right.handshape.fingers).toHaveLength(4);
       expect(final?.left.handshape.fingers).toHaveLength(4);
-      expect([...final!.right.wrist, ...final!.left.wrist].every(Number.isFinite)).toBe(true);
+       if (!final) throw new Error('Missing letter frame');
+       expect([...final.right.wrist, ...final.left.wrist].every(Number.isFinite)).toBe(true);
     }
   });
   it('requires review status, source provenance, ordered keyframes and finite values', () => {
     const prototype = SIGN_ANIMATIONS.Hello;
     expect(isReviewedAnimation(prototype)).toBe(false);
-    const reviewed = { ...prototype, status: 'reviewed' as const, source: 'review-fixture' };
+    const reviewed = { ...prototype, status: 'reviewed' as const, source: '0emXzSDO61U' };
     expect(isReviewedAnimation(reviewed)).toBe(true);
     expect(isReviewedAnimation({ ...reviewed, source: '' })).toBe(false);
     expect(isReviewedAnimation({ ...reviewed, keyframes: [] })).toBe(false);
     const invalid = { ...reviewed, keyframes: reviewed.keyframes.map((frame, index) => index === 1 ? { ...frame, t: -1 } : frame) };
     expect(isReviewedAnimation(invalid)).toBe(false);
   });
-  it('plays unreviewed word and letter prototypes as illustrative avatar movements', () => {
+  it('blocks unreviewed words and letters even when a reference is present', () => {
     const q = buildPerformance([{ word: 'Hello' }, { word: null, letter: 'A', sourceWord: 'unknown' }]);
     expect(q.items).toHaveLength(2);
     for (const item of q.items) {
       expect(item.animation.status).toBe('prototype');
-      expect(item.animation.keyframes.length).toBeGreaterThan(1);
-      expect(item.animation.keyframes[0].right.wrist).not.toEqual(NEUTRAL.right.wrist);
+      expect(item.supported).toBe(false);
+      const out = createSigningPose();
+      for (const time of [0, 0.2, 0.5, 1]) {
+        sampleKeyframes(item.animation, time, out);
+        expect(out.right.wrist).toEqual(NEUTRAL.right.wrist);
+        expect(out.left.wrist).toEqual(NEUTRAL.left.wrist);
+        expect(out.right.handshape).toEqual(NEUTRAL.right.handshape);
+      }
       expect(item.nonManual).toBe('none');
     }
   });

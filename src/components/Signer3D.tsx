@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Button } from '@/components/ui/button';
 import { Scan, UserRound } from 'lucide-react';
 import HumanSigner from './HumanSigner';
-import { createSigningPose } from '@/lib/sign-animations';
+import { blendPose, createSigningPose, NEUTRAL } from '@/lib/sign-animations';
 import { advancePlayer, buildPerformance, createPlayer, type PlayerEvents, type SequenceToken } from '@/lib/sign-performance';
 
 export type AvatarProps = PlayerEvents & { sequence: SequenceToken[]; position: number; playing: boolean; speed?: number; revision: number };
@@ -31,7 +31,7 @@ function CameraRig({ close }: { close: boolean }) {
 }
 function Performer(props: AvatarProps) {
   const queue = useMemo(() => buildPerformance(props.sequence), [props.sequence]);
-  const pose = useMemo(() => createSigningPose(), []);
+  const pose = useMemo(() => { const initial = createSigningPose(); blendPose(NEUTRAL, NEUTRAL, 0, initial); return initial; }, []);
   const player = useRef(createPlayer(props.position));
   const controls = useRef(props); controls.current = props;
   const reported = useRef(props.position);
@@ -40,9 +40,9 @@ function Performer(props: AvatarProps) {
     onSignComplete: (index) => controls.current.onSignComplete?.(index),
     onSequenceComplete: () => controls.current.onSequenceComplete?.(),
   }), []);
-  useEffect(() => { player.current = createPlayer(props.position); reported.current = props.position; }, [queue, props.revision]);
+  useEffect(() => { player.current = createPlayer(props.position, pose); reported.current = props.position; }, [queue, props.revision, pose]);
   useEffect(() => {
-    if (props.position !== reported.current) { player.current = createPlayer(props.position); reported.current = props.position; }
+    if (props.position !== reported.current) { player.current = createPlayer(props.position, pose); reported.current = props.position; }
   }, [props.position]);
   useEffect(() => {
     if (!import.meta.env.DEV) return;

@@ -5,22 +5,15 @@ import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import model from '@/assets/signer_man.glb.asset.json';
 import { createIKResult, safeWrist, solveTwoBoneIK, type Vec3 } from '@/lib/sign-motion';
-import { inspectSignerRig, normalizeRigBoneName, type SignerRigReport } from '@/lib/sign-rig';
-import type { SigningPose } from '@/lib/sign-animations';
+import { inspectSignerRig, isConnectedRigChain, normalizeRigBoneName, type SignerRigReport } from '@/lib/sign-rig';
+import { NEUTRAL, type SigningPose } from '@/lib/sign-animations';
 import type { Performance, PlayerState } from '@/lib/sign-performance';
 
 type BoneRig = { bone: THREE.Bone; rest: THREE.Quaternion };
-type ArmRig = { side: number; arm: THREE.Bone; forearm: THREE.Bone; hand: THREE.Bone; upper: number; lower: number; upright: THREE.Quaternion; fingers: (BoneRig | undefined)[][]; thumb: (BoneRig | undefined)[]; shoulder: Vec3; target: Vec3; pole: Vec3; ik: ReturnType<typeof createIKResult> };
+type AimBasis = { direction: THREE.Vector3; world: THREE.Quaternion };
+type ArmRig = { side: number; arm: THREE.Bone; forearm: THREE.Bone; hand: THREE.Bone; armBasis: AimBasis; forearmBasis: AimBasis; upper: number; lower: number; upright: THREE.Quaternion; fingers: (BoneRig | undefined)[][]; thumb: (BoneRig | undefined)[]; shoulder: Vec3; target: Vec3; pole: Vec3; ik: ReturnType<typeof createIKResult> };
 const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
 const SIDES = ['right', 'left'] as const;
-function isDescendantOf(child: THREE.Object3D, ancestor: THREE.Object3D): boolean {
-  let node: THREE.Object3D | null = child;
-  while (node) {
-    if (node === ancestor) return true;
-    node = node.parent;
-  }
-  return false;
-}
 /** This GLB exposes mouthOpen/mouthSmile only. Neither is used for invented grammar. */
 export default function HumanSigner({ pose, player, queue }: { pose: SigningPose; player: RefObject<PlayerState>; queue: Performance }) {
   const { scene } = useGLTF(model.url);
@@ -28,6 +21,7 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
   const bones = useRef<Record<string, BoneRig>>({});
   const arms = useRef<ArmRig[]>([]);
   const ready = useRef(false);
+  const completeRig = useRef(false);
   const tmp = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(), world: new THREE.Quaternion(), parent: new THREE.Quaternion(), e: new THREE.Euler() }), []);
   const cosmetic = useRef(true);
   useLayoutEffect(() => {
@@ -36,6 +30,7 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     const colors = { hair: css.getPropertyValue('--signer-hair').trim(), shirt: css.getPropertyValue('--signer-shirt').trim(), trousers: css.getPropertyValue('--signer-trousers').trim(), shoes: css.getPropertyValue('--signer-shoes').trim() };
     const owned: THREE.Material[] = [];
     const rigBoneNames: string[] = [];
+    const liveBones: [string, THREE.Object3D][] = [];
 
     // Classify meshes relative to the full model so generic GLB names such as
     // "Outfit" or "Clothing" still receive a visible, consistent outfit.
@@ -94,6 +89,7 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
       }
       if (o instanceof THREE.Bone) {
         rigBoneNames.push(o.name);
+        liveBones.push([o.name, o]);
         bones.current[normalizeRigBoneName(o.name)] = { bone: o, rest: o.quaternion.clone() };
       }
     });
@@ -108,7 +104,8 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     }
 
     root.updateWorldMatrix(true, true);
-    const rigReport: SignerRigReport = inspectSignerRig(rigBoneNames);
+    const rigReport: SignerRigReport = inspectSignerRig(rigBoneNames, liveBones);
+    completeRig.current = rigReport.canAnimateBothHands;
     const debugWindow = window as unknown as { __signerRigReport?: SignerRigReport };
     debugWindow.__signerRigReport = rigReport;
     if (!rigReport.canAnimateBothHands) {
@@ -123,35 +120,36 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
       const wrist = bones.current[`${name}hand`]?.bone;
       if (!arm || !forearm || !wrist) continue;
       // Bone names alone are insufficient: each arm segment must be in the live skeleton hierarchy.
-      if (!isDescendantOf(forearm, arm) || !isDescendantOf(wrist, forearm)) {
+      if (!isConnectedRigChain([arm, forearm, wrist])) {
         console.warn(`[SignWave] Skipping disconnected ${name} arm bones; no placeholder animation will be used.`);
         continue;
       }
       arm.getWorldPosition(tmp.a); forearm.getWorldPosition(tmp.b); wrist.getWorldPosition(tmp.c);
       const upper = tmp.a.distanceTo(tmp.b), lower = tmp.b.distanceTo(tmp.c);
+      if (!Number.isFinite(upper + lower) || upper < 0.0001 || lower < 0.0001) continue;
+      const armBasis = { direction: tmp.b.clone().sub(tmp.a).normalize(), world: arm.getWorldQuaternion(new THREE.Quaternion()) };
+      const forearmBasis = { direction: tmp.c.clone().sub(tmp.b).normalize(), world: forearm.getWorldQuaternion(new THREE.Quaternion()) };
       wrist.getWorldQuaternion(tmp.world);
       // Derive a stable upright basis from the actual wrist rest orientation.
       tmp.d.set(0, 1, 0).applyQuaternion(tmp.world).normalize();
       tmp.q.setFromUnitVectors(tmp.d, tmp.b.set(0, 1, 0)).multiply(tmp.world);
       const upright = tmp.q.clone();
-      arms.current.push({ side: i === 0 ? -1 : 1, arm, forearm, hand: wrist, upper, lower, upright,
+      arms.current.push({ side: i === 0 ? -1 : 1, arm, forearm, hand: wrist, armBasis, forearmBasis, upper, lower, upright,
         fingers: FINGERS.map((finger) => {
           const chain = [1, 2, 3].map((joint) => bones.current[`${name}hand${finger.toLowerCase()}${joint}`]);
-          return chain.every(Boolean) && isDescendantOf(chain[1]!.bone, chain[0]!.bone) && isDescendantOf(chain[2]!.bone, chain[1]!.bone)
-            && isDescendantOf(chain[0]!.bone, wrist)
+          return isConnectedRigChain([wrist, ...chain.map((joint) => joint?.bone)])
             ? chain : [undefined, undefined, undefined];
         }),
         thumb: (() => {
           const chain = [1, 2, 3].map((joint) => bones.current[`${name}handthumb${joint}`]);
-          return chain.every(Boolean) && isDescendantOf(chain[1]!.bone, chain[0]!.bone) && isDescendantOf(chain[2]!.bone, chain[1]!.bone)
-            && isDescendantOf(chain[0]!.bone, wrist)
+          return isConnectedRigChain([wrist, ...chain.map((joint) => joint?.bone)])
             ? chain : [undefined, undefined, undefined];
         })(), shoulder: [0, 0, 0], target: [0, 0, 0], pole: [0, 0, 0], ik: createIKResult() });
     }
     return () => {
       for (const mat of owned) mat.dispose();
       if (debugWindow.__signerRigReport === rigReport) delete debugWindow.__signerRigReport;
-      arms.current = []; bones.current = {}; ready.current = false;
+      arms.current = []; bones.current = {}; ready.current = false; completeRig.current = false;
     };
   }, [root, tmp]);
 
@@ -160,17 +158,19 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     tmp.e.set(x, y, z); tmp.q.setFromEuler(tmp.e);
     rig.bone.quaternion.copy(rig.rest).multiply(tmp.q);
   }
-  function aim(bone: THREE.Bone, child: THREE.Bone, target: Vec3): void {
-    bone.getWorldPosition(tmp.a); child.getWorldPosition(tmp.b);
-    tmp.c.set(target[0], target[1], target[2]).sub(tmp.a).normalize();
-    tmp.b.sub(tmp.a).normalize();
-    bone.getWorldQuaternion(tmp.world);
-    tmp.q.setFromUnitVectors(tmp.b, tmp.c).multiply(tmp.world);
+  function aim(bone: THREE.Bone, basis: AimBasis, target: Vec3): void {
+    bone.getWorldPosition(tmp.a);
+    tmp.c.set(target[0], target[1], target[2]).sub(tmp.a);
+    if (tmp.c.lengthSq() < 1e-12) return;
+    tmp.c.normalize();
+    // Solve from the cached bind basis, not last frame's axis: no accumulated roll/drift.
+    tmp.q.setFromUnitVectors(basis.direction, tmp.c).multiply(basis.world);
     if (bone.parent) { bone.parent.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent); }
     bone.quaternion.copy(tmp.q); bone.updateWorldMatrix(false, true);
   }
-  useFrame(({ clock, gl }, delta) => {
-    const t = cosmetic.current ? clock.elapsedTime : 0;
+  useFrame(({ gl }) => {
+    // Cosmetic motion shares the performance clock, so Pause freezes the entire pose.
+    const t = cosmetic.current ? player.current.elapsed : 0;
     const item = queue.items[player.current.index];
     const grammar = item?.nonManual ?? 'none';
     const phase = player.current.time;
@@ -182,13 +182,14 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     rotate(bones.current['head'], nod, shake + Math.sin(t * 0.45) * 0.01, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
     root.updateWorldMatrix(true, true);
     for (let i = 0; i < arms.current.length; i++) {
-      const rig = arms.current[i], frame = rig.side < 0 ? pose.right : pose.left;
+      const rig = arms.current[i], visiblePose = completeRig.current ? pose : NEUTRAL;
+      const frame = rig.side < 0 ? visiblePose.right : visiblePose.left;
       rig.arm.getWorldPosition(tmp.a);
       rig.shoulder[0] = tmp.a.x; rig.shoulder[1] = tmp.a.y; rig.shoulder[2] = tmp.a.z;
       safeWrist(frame.wrist, rig.target);
       rig.pole[0] = rig.side * 0.65; rig.pole[1] = 1.0; rig.pole[2] = 0.24;
       solveTwoBoneIK(rig.shoulder, rig.target, rig.pole, rig.upper, rig.lower, rig.ik);
-      aim(rig.arm, rig.forearm, rig.ik.elbow); aim(rig.forearm, rig.hand, rig.ik.wrist);
+      aim(rig.arm, rig.armBasis, rig.ik.elbow); aim(rig.forearm, rig.forearmBasis, rig.ik.wrist);
       tmp.e.set(frame.palm[0], frame.palm[1], frame.palm[2]);
       tmp.q.setFromEuler(tmp.e).multiply(rig.upright);
       rig.forearm.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent);

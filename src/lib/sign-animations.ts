@@ -1,4 +1,4 @@
-import { blendVector, clamp, minimumJerk, safeWrist, type Vec3 } from './sign-motion';
+import { blendOrientation, blendVector, clamp, minimumJerk, safeWrist, type Vec3 } from './sign-motion';
 
 export type Finger = { mcp: number; pip: number; dip: number; spread: number };
 export type Handshape = { thumb: { opposition: number; flexion: number }; fingers: [Finger, Finger, Finger, Finger] };
@@ -32,7 +32,7 @@ export function createSigningPose(): SigningPose {
   return { right: hand([0, 0, 0], shape([0, 0, 0, 0])), left: hand([0, 0, 0], shape([0, 0, 0, 0])) };
 }
 function blendHand(a: HandFrame, b: HandFrame, t: number, out: HandFrame): void {
-  blendVector(a.wrist, b.wrist, t, out.wrist); blendVector(a.palm, b.palm, t, out.palm);
+  blendVector(a.wrist, b.wrist, t, out.wrist); blendOrientation(a.palm, b.palm, t, out.palm);
   safeWrist(out.wrist, out.wrist);
   const k = minimumJerk(t);
   out.handshape.thumb.opposition = a.handshape.thumb.opposition + (b.handshape.thumb.opposition - a.handshape.thumb.opposition) * k;
@@ -311,10 +311,17 @@ export const WORD_ANIMATION_SYNONYMS: Record<string, string> = {
 /** A gesture is playable only after explicit review and provenance are recorded. */
 export function isReviewedAnimation(animation: SignAnimation | undefined): animation is SignAnimation {
   if (!animation || animation.status !== "reviewed" || !animation.source?.trim()) return false;
+  // A source must identify an actual reference, not an arbitrary review label.
+  const source = animation.source.trim();
+  if (!/^[A-Za-z0-9_-]{11}$/.test(source)) {
+    try { const url = new URL(source); if (url.protocol !== 'https:' || !url.hostname || url.hostname.endsWith('.invalid')) return false; }
+    catch { return false; }
+  }
   if (!Number.isFinite(animation.duration) || animation.duration <= 0 || animation.keyframes.length < 2) return false;
+  if (animation.keyframes[0]?.t !== 0 || animation.keyframes.at(-1)?.t !== animation.duration) return false;
   let previous = -Infinity;
   for (const frame of animation.keyframes) {
-    if (!Number.isFinite(frame.t) || frame.t < previous || frame.t < 0 || frame.t > animation.duration) return false;
+    if (!Number.isFinite(frame.t) || frame.t <= previous || frame.t < 0 || frame.t > animation.duration) return false;
     previous = frame.t;
     const values = [
       ...frame.right.wrist, ...frame.left.wrist, ...frame.right.palm, ...frame.left.palm,

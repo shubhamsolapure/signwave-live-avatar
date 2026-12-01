@@ -13,8 +13,9 @@
 - AI gloss clip matching is deterministic against dictionary-backed local entries only; model output cannot add video URLs or mark prototypes as verified.
 - Keep AI gloss playback separate from experimental avatar playback so official clip matches are not replaced by illustrative or third-party motions.
 
-- Experimental avatar definitions and generic/nullable alphabet handshapes live in pure `sign-animations` data; preserve all legacy labels so migration never silently drops a word.
+- Experimental avatar definitions and alphabet handshapes stay in pure `sign-animations` data; preserve legacy labels, but `sign-performance` plays only explicitly reviewed motions with reference provenance so prototypes cannot become signs.
 - The avatar clock in `sign-performance` owns queue timing and boundary events; React labels follow callbacks, while official-video timing remains separate to prevent drift.
-- Solve arms in normalized world signing space using allocation-free analytic two-bone IK and cached rig quaternions; clamp wrist envelopes in front of the body to protect visibility.
-- The signer GLB only has mouth morphs; use head/neck for prototype non-manual cues and leave mouth morphs untouched rather than fabricate face grammar.
+- Solve arms in normalized world signing space using allocation-free two-bone IK, a persistent singularity bend plane and cached bind-direction/quaternion bases; validate real connected bone chains and clamp wrist envelopes to prevent drift and protect visibility.
+- The signer GLB only has mouth morphs; leave them untouched and do not infer non-manual grammar from labels without reviewed cue data; cosmetic motion uses the performance clock so pause freezes the pose.
+- Keep palm data in XYZ radians but interpolate on the shortest quaternion arc in pure math; seek/replay blends from a captured pose and completion is distinct from pausing on the last token to preserve continuous playback.
 - Dev-only `window.__signer.state` and `sim(seconds)` expose the live queue for deterministic verification; `[data-scene-ready]` marks the first loaded-model frame.

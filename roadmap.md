@@ -1,4 +1,10 @@
 # Roadmap
+## Animation-engine audit and safety
+- [x] Audit signer, sampling, IK, rig ancestry, and playback controls
+- [x] Gate 3D playback on reviewed motion provenance and preserve visible fallback
+- [x] Improve palm interpolation, bind-based arm stability, and pause/seek/replay
+- [ ] Extend and run regression tests; verify desktop/mobile fallback and controls
+- [ ] Check automatic production build result
 - [x] Voice/text → ISL with verified signs + fingerspelling
 - [x] Fix typecheck errors
 - [x] 3D live character performs the signs
