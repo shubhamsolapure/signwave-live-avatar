@@ -17,7 +17,8 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
     const prep = token.word ? 0.32 : 0.18;
     const duration = prep + animation.duration + 0.22 + pause;
     const label = (token.sourceWord ?? token.word ?? '').toLowerCase();
-    const nonManual = /\?/.test(token.punctuation ?? '') ? 'question' : ['no', 'not'].includes(label) ? 'negation' : label === 'yes' ? 'yes' : 'none';
+    const isWhQuestion = ['what', 'where', 'who', 'why', 'how'].includes(label);
+    const nonManual = /\?/.test(token.punctuation ?? '') || isWhQuestion ? 'question' : ['no', 'not'].includes(label) ? 'negation' : label === 'yes' ? 'yes' : 'none';
     items.push({ token, nonManual, animation, from, end, retract, start, duration, prep, pause });
     from = retract; start += duration;
   });

@@ -234,7 +234,7 @@ function toAvatarFrames(message: string): Frame[] {
         sourceWord: frame.word || frame.label || "",
         big: letter,
         label: `Spell "${frame.word || frame.label}" · ${i + 1}/${letters.length}`,
-        how: `Articulated two-hand fingerspelling for ${letter}.`,
+        how: `Fingerspelling letter "${letter}" shown on screen (check Official video reference for two-handed ISL alphabet).`,
         validatedAnimation: false,
       }));
     });
@@ -738,6 +738,36 @@ function Index() {
                     </button>
                   </div>
                   <p className="text-base font-medium text-foreground break-words">{text}</p>
+                  {(() => {
+                    const steps = translate(text);
+                    if (!steps.length) return null;
+                    return (
+                      <div className="flex flex-wrap gap-1.5 pt-1" aria-label="Word match breakdown">
+                        {steps.map((s, i) =>
+                          s.kind === "sign" ? (
+                            <span
+                              key={`${s.source}-${i}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-success/10 border border-success/30 px-2.5 py-0.5 text-xs font-medium text-foreground"
+                              title={s.sign.video ? "Matched official ISL sign" : "Matched prototype sign"}
+                            >
+                              <span className="text-success font-bold">✓</span>
+                              <span>{s.sign.word}</span>
+                            </span>
+                          ) : (
+                            <span
+                              key={`${s.source}-${i}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-muted border px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
+                              title={`No direct sign match for "${s.source}"; fallback to letter sequence`}
+                            >
+                              <span>{s.source}</span>
+                              <span aria-hidden="true">→</span>
+                              <span className="font-mono font-semibold text-foreground">{s.letters.join("·")}</span>
+                            </span>
+                          ),
+                        )}
+                      </div>
+                    );
+                  })()}
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     This sequence provides word-by-word reference assistance. Full sentence-level ISL grammar uses Time-Topic-Comment structure.
                   </p>
@@ -893,7 +923,20 @@ function Index() {
                 </div>
 
                 {/* AI-assisted ISL Gloss Section */}
-                <ISLGloss message={text} />
+                <ISLGloss
+                  message={text}
+                  onPlayOnAvatar={(tokens) => {
+                    const glossText = tokens.join(" ");
+                    setFrames(toFrames(translate(glossText)));
+                    setAvatarFrames(toAvatarFrames(glossText));
+                    setAvatarRevision((r) => r + 1);
+                    setMode("avatar");
+                    setIdx(0);
+                    setPlaying(tokens.length > 0);
+                    setTranslationNotice("Playing AI-glossed ISL token order on 3D avatar.");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                />
               </section>
 
               {/* Learning Progress Widget in Right Column */}

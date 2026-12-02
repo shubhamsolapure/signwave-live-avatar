@@ -14,6 +14,7 @@ export const HANDSHAPES = {
   Y: shape([1, 1, 1, 0], 0, 0), claw: shape([0.4, 0.4, 0.4, 0.4], 0.3, 0.3, 0.16),
   pinch: shape([0.65, 0.15, 0.18, 0.2], 0.9, 0.6), thumbsUp: shape([1, 1, 1, 1], 0, 0, 0.02),
   spread: shape([0, 0, 0, 0], 0.1, 0, 0.18), twoFlat: shape([0, 0, 1, 1], 0.5, 0.5, 0.02),
+  W: shape([0, 0, 0, 1], 0.75, 0.7, 0.14), pinkyUp: shape([1, 1, 1, 0], 0.7, 0.8, 0.04),
 };
 export type HandFrame = { wrist: Vec3; palm: Vec3; handshape: Handshape };
 export type SigningPose = { right: HandFrame; left: HandFrame };
@@ -211,12 +212,567 @@ function migrate(pose: Pose): SignAnimation {
   return { status: 'prototype', duration: 1.08, keyframes: frames };
 }
 
-const RAW_ANIMATIONS = Object.fromEntries(Object.entries(LEGACY_POSES).map(([word, pose]) => [word, migrate(pose)]));
+const RAW_ANIMATIONS: Record<string, SignAnimation> = Object.fromEntries(
+  Object.entries(LEGACY_POSES).map(([word, pose]) => [word, migrate(pose)]),
+);
+
+type HandSpec = { wrist: Vec3; palm: Vec3; shape: Handshape };
+type SignSpec = {
+  right: HandSpec;
+  left?: HandSpec;
+  rightEnd?: Partial<HandSpec>;
+  leftEnd?: Partial<HandSpec>;
+  move?: 'none' | 'nod' | 'wag' | 'circle' | 'tap2' | 'lift' | 'clap2' | 'tilt';
+  duration?: number;
+};
+
+function buildSign(spec: SignSpec): SignAnimation {
+  const duration = spec.duration ?? 1.1;
+  const rStart = hand(spec.right.wrist, spec.right.shape, spec.right.palm);
+  const lStart = spec.left ? hand(spec.left.wrist, spec.left.shape, spec.left.palm) : NEUTRAL.left;
+  const rEndW = spec.rightEnd?.wrist ?? spec.right.wrist;
+  const rEndP = spec.rightEnd?.palm ?? spec.right.palm;
+  const rEndS = spec.rightEnd?.shape ?? spec.right.shape;
+  const lEndW = spec.leftEnd?.wrist ?? (spec.left ? spec.left.wrist : NEUTRAL.left.wrist);
+  const lEndP = spec.leftEnd?.palm ?? (spec.left ? spec.left.palm : NEUTRAL.left.palm);
+  const lEndS = spec.leftEnd?.shape ?? (spec.left ? spec.left.shape : NEUTRAL.left.handshape);
+
+  const keyframes: SignKeyframe[] = [{ t: 0, phase: 'prep', right: rStart, left: lStart }];
+  const steps = 4;
+  const strokeEnd = duration * 0.84;
+  for (let i = 1; i <= steps; i++) {
+    const u = i / steps;
+    const angle = u * Math.PI * 2;
+    const lerpV = (a: Vec3, b: Vec3): Vec3 => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+    const rw = lerpV(spec.right.wrist, rEndW);
+    const rp = lerpV(spec.right.palm, rEndP);
+    const lw = lerpV(lStart.wrist, lEndW);
+    const lp = lerpV(lStart.palm, lEndP);
+
+    if (spec.move === 'nod') rp[0] += Math.sin(angle * 2) * 0.35;
+    if (spec.move === 'wag') rp[1] += Math.sin(angle * 2) * 0.38;
+    if (spec.move === 'circle') {
+      rw[0] += Math.sin(angle) * 0.045;
+      rw[1] += (1 - Math.cos(angle)) * 0.03;
+    }
+    if (spec.move === 'tap2') {
+      const tap = Math.abs(Math.sin(u * Math.PI * 2));
+      rw[2] += tap * 0.045;
+    }
+    if (spec.move === 'lift') {
+      const lift = Math.sin((u * Math.PI) / 2) * 0.09;
+      rw[1] += lift;
+      lw[1] += lift;
+    }
+    if (spec.move === 'clap2') {
+      const gap = Math.abs(Math.sin(u * Math.PI * 2)) * 0.065;
+      rw[0] = -0.04 - gap;
+      lw[0] = 0.04 + gap;
+    }
+    if (spec.move === 'tilt') {
+      rp[2] += Math.sin((u * Math.PI) / 2) * 0.65;
+    }
+
+    keyframes.push({
+      t: u * strokeEnd,
+      phase: 'stroke',
+      right: hand(rw, u > 0.5 ? rEndS : spec.right.shape, rp),
+      left: hand(lw, u > 0.5 ? lEndS : lStart.handshape, lp),
+    });
+  }
+  const last = keyframes[keyframes.length - 1];
+  keyframes.push({ t: duration, phase: 'hold', right: last.right, left: last.left });
+  return { status: 'prototype', duration, keyframes };
+}
+
+// Coordinated, anatomically grounded prototype gestures matching ISLRTC descriptions in isl.ts
+const COORDINATED_SIGNS: Record<string, SignAnimation> = {
+  Hello: buildSign({
+    right: { wrist: [-0.14, 1.48, 0.33], palm: [0.05, 0.25, -0.15], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.26, 1.50, 0.40], palm: [-0.08, 0.4, -0.25] },
+  }),
+  Hi: buildSign({
+    right: { wrist: [-0.14, 1.48, 0.33], palm: [0.05, 0.25, -0.15], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.26, 1.50, 0.40], palm: [-0.08, 0.4, -0.25] },
+  }),
+  'Thank you': buildSign({
+    right: { wrist: [-0.04, 1.37, 0.33], palm: [0.25, Math.PI * 0.92, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.06, 1.24, 0.46], palm: [-0.55, Math.PI * 0.85, 0] },
+  }),
+  Yes: buildSign({
+    right: { wrist: [-0.20, 1.24, 0.38], palm: [0, 0.1, 0], shape: HANDSHAPES.fist },
+    move: 'nod',
+  }),
+  No: buildSign({
+    right: { wrist: [-0.20, 1.26, 0.39], palm: [0, 0, 0], shape: HANDSHAPES.indexPoint },
+    move: 'wag',
+  }),
+  Please: buildSign({
+    right: { wrist: [-0.04, 1.20, 0.30], palm: [0, Math.PI, 0], shape: HANDSHAPES.flat },
+    move: 'circle',
+  }),
+  Sorry: buildSign({
+    right: { wrist: [-0.04, 1.20, 0.30], palm: [0, Math.PI, 0], shape: HANDSHAPES.fist },
+    move: 'circle',
+  }),
+  Help: buildSign({
+    right: { wrist: [-0.04, 1.15, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.thumbsUp },
+    left: { wrist: [0.04, 1.07, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    move: 'lift',
+  }),
+  Water: buildSign({
+    right: { wrist: [-0.04, 1.36, 0.33], palm: [0.1, Math.PI * 0.82, 0], shape: HANDSHAPES.W },
+    move: 'tap2',
+  }),
+  Eat: buildSign({
+    right: { wrist: [-0.04, 1.37, 0.34], palm: [0.2, Math.PI, 0], shape: HANDSHAPES.pinch },
+    move: 'tap2',
+  }),
+  Food: buildSign({
+    right: { wrist: [-0.04, 1.37, 0.34], palm: [0.2, Math.PI, 0], shape: HANDSHAPES.pinch },
+    move: 'tap2',
+  }),
+  Drink: buildSign({
+    right: { wrist: [-0.08, 1.32, 0.36], palm: [0, -Math.PI * 0.55, 0], shape: HANDSHAPES.C },
+    rightEnd: { wrist: [-0.04, 1.37, 0.34] },
+    move: 'tilt',
+  }),
+  Home: buildSign({
+    right: { wrist: [-0.14, 1.32, 0.36], palm: [0.45, -1.15, 0.35], shape: HANDSHAPES.flat },
+    left: { wrist: [0.14, 1.32, 0.36], palm: [0.45, 1.15, -0.35], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.08, 1.36, 0.37] },
+    leftEnd: { wrist: [0.08, 1.36, 0.37] },
+  }),
+  House: buildSign({
+    right: { wrist: [-0.14, 1.32, 0.36], palm: [0.45, -1.15, 0.35], shape: HANDSHAPES.flat },
+    left: { wrist: [0.14, 1.32, 0.36], palm: [0.45, 1.15, -0.35], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.08, 1.36, 0.37] },
+    leftEnd: { wrist: [0.08, 1.36, 0.37] },
+  }),
+  'I / Me': buildSign({
+    right: { wrist: [-0.04, 1.22, 0.32], palm: [0.1, Math.PI, 0], shape: HANDSHAPES.indexPoint },
+    rightEnd: { wrist: [-0.02, 1.22, 0.30] },
+  }),
+  My: buildSign({
+    right: { wrist: [-0.03, 1.20, 0.30], palm: [0, Math.PI, 0], shape: HANDSHAPES.flat },
+  }),
+  You: buildSign({
+    right: { wrist: [-0.16, 1.24, 0.42], palm: [-0.25, 0.08, 0], shape: HANDSHAPES.indexPoint },
+    rightEnd: { wrist: [-0.16, 1.24, 0.49] },
+  }),
+  Your: buildSign({
+    right: { wrist: [-0.16, 1.22, 0.38], palm: [0, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.16, 1.22, 0.48] },
+  }),
+  Good: buildSign({
+    right: { wrist: [-0.16, 1.20, 0.39], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.thumbsUp },
+    rightEnd: { wrist: [-0.16, 1.24, 0.43] },
+  }),
+  Bad: buildSign({
+    right: { wrist: [-0.18, 1.28, 0.39], palm: [0, 0, 0], shape: HANDSHAPES.pinkyUp },
+    rightEnd: { wrist: [-0.18, 1.12, 0.40], palm: [0.25, 0, 0] },
+  }),
+  Love: buildSign({
+    right: { wrist: [0.05, 1.21, 0.31], palm: [0, Math.PI, 0.35], shape: HANDSHAPES.fist },
+    left: { wrist: [-0.05, 1.21, 0.32], palm: [0, Math.PI, -0.35], shape: HANDSHAPES.fist },
+  }),
+  Happy: buildSign({
+    right: { wrist: [-0.04, 1.16, 0.30], palm: [0, Math.PI, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.04, 1.27, 0.31] },
+    move: 'tap2',
+  }),
+  Family: buildSign({
+    right: { wrist: [-0.10, 1.20, 0.36], palm: [0, -0.5, 0], shape: HANDSHAPES.pinch },
+    left: { wrist: [0.10, 1.20, 0.36], palm: [0, 0.5, 0], shape: HANDSHAPES.pinch },
+    rightEnd: { wrist: [-0.12, 1.20, 0.44], palm: [0, 0.3, 0] },
+    leftEnd: { wrist: [0.12, 1.20, 0.44], palm: [0, -0.3, 0] },
+  }),
+  School: buildSign({
+    right: { wrist: [-0.06, 1.18, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.flat },
+    left: { wrist: [0.06, 1.18, 0.38], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.flat },
+    move: 'clap2',
+  }),
+  Book: buildSign({
+    right: { wrist: [-0.04, 1.18, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.flat },
+    left: { wrist: [0.04, 1.18, 0.38], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.11, 1.18, 0.40], palm: [-Math.PI / 2, 0, -0.25] },
+    leftEnd: { wrist: [0.11, 1.18, 0.40], palm: [-Math.PI / 2, 0, 0.25] },
+  }),
+  Stop: buildSign({
+    right: { wrist: [-0.08, 1.30, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.flat },
+    left: { wrist: [0.04, 1.12, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [0.02, 1.16, 0.39] },
+  }),
+  Wait: buildSign({
+    right: { wrist: [-0.20, 1.20, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.flat },
+    left: { wrist: [0.20, 1.20, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.flat },
+  }),
+  Call: buildSign({
+    right: { wrist: [-0.14, 1.38, 0.34], palm: [0.15, -Math.PI * 0.65, 0], shape: HANDSHAPES.Y },
+  }),
+  Phone: buildSign({
+    right: { wrist: [-0.14, 1.38, 0.34], palm: [0.15, -Math.PI * 0.65, 0], shape: HANDSHAPES.Y },
+  }),
+  Time: buildSign({
+    right: { wrist: [-0.02, 1.22, 0.38], palm: [0.4, 0, 0], shape: HANDSHAPES.indexPoint },
+    left: { wrist: [0.06, 1.12, 0.38], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [0.04, 1.15, 0.38] },
+    move: 'tap2',
+  }),
+  Understand: buildSign({
+    right: { wrist: [-0.13, 1.44, 0.33], palm: [0, Math.PI * 0.8, 0], shape: HANDSHAPES.indexPoint },
+    rightEnd: { wrist: [-0.15, 1.49, 0.36] },
+  }),
+  Name: buildSign({
+    right: { wrist: [-0.04, 1.24, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.twoFlat },
+    left: { wrist: [0.06, 1.18, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.twoFlat },
+    move: 'tap2',
+  }),
+  What: buildSign({
+    right: { wrist: [-0.20, 1.26, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.indexPoint },
+    move: 'wag',
+  }),
+  Where: buildSign({
+    right: { wrist: [-0.16, 1.20, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.spread },
+    left: { wrist: [0.16, 1.20, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.spread },
+    rightEnd: { wrist: [-0.26, 1.22, 0.40] },
+    leftEnd: { wrist: [0.26, 1.22, 0.40] },
+  }),
+  Doctor: buildSign({
+    right: { wrist: [-0.02, 1.18, 0.38], palm: [0.3, 0, 0], shape: HANDSHAPES.twoFlat },
+    left: { wrist: [0.08, 1.12, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [0.05, 1.14, 0.38] },
+    move: 'tap2',
+  }),
+  Hospital: {
+    status: 'prototype',
+    duration: 1.25,
+    keyframes: [
+      { t: 0, phase: 'prep', right: hand([0.16, 1.33, 0.31], HANDSHAPES.twoFlat, [0.15, Math.PI * 0.45, 0]), left: NEUTRAL.left },
+      { t: 0.35, phase: 'stroke', right: hand([0.16, 1.21, 0.31], HANDSHAPES.twoFlat, [0.15, Math.PI * 0.45, 0]), left: NEUTRAL.left },
+      { t: 0.55, phase: 'stroke', right: hand([0.11, 1.27, 0.31], HANDSHAPES.twoFlat, [0.15, Math.PI * 0.45, 0]), left: NEUTRAL.left },
+      { t: 0.95, phase: 'stroke', right: hand([0.21, 1.27, 0.31], HANDSHAPES.twoFlat, [0.15, Math.PI * 0.45, 0]), left: NEUTRAL.left },
+      { t: 1.25, phase: 'hold', right: hand([0.21, 1.27, 0.31], HANDSHAPES.twoFlat, [0.15, Math.PI * 0.45, 0]), left: NEUTRAL.left },
+    ],
+  },
+  Friend: buildSign({
+    right: { wrist: [-0.05, 1.20, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.claw },
+    left: { wrist: [0.05, 1.18, 0.38], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.claw },
+    move: 'lift',
+  }),
+  Come: buildSign({
+    right: { wrist: [-0.18, 1.22, 0.46], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.14, 1.22, 0.34], shape: HANDSHAPES.claw },
+  }),
+  Go: buildSign({
+    right: { wrist: [-0.16, 1.22, 0.36], palm: [-0.2, 0, 0], shape: HANDSHAPES.indexPoint },
+    rightEnd: { wrist: [-0.18, 1.24, 0.49] },
+  }),
+  Morning: buildSign({
+    right: { wrist: [-0.08, 1.10, 0.36], palm: [0, Math.PI, 0], shape: HANDSHAPES.flat },
+    left: { wrist: [0.08, 1.08, 0.36], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.08, 1.32, 0.38], palm: [0, 0, 0] },
+  }),
+  Night: buildSign({
+    right: { wrist: [-0.08, 1.30, 0.38], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.claw },
+    left: { wrist: [0.08, 1.14, 0.38], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [0.04, 1.16, 0.38] },
+  }),
+  Today: buildSign({
+    right: { wrist: [-0.16, 1.20, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    left: { wrist: [0.16, 1.20, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.16, 1.12, 0.40] },
+    leftEnd: { wrist: [0.16, 1.12, 0.40] },
+  }),
+  Need: buildSign({
+    right: { wrist: [-0.14, 1.18, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.claw },
+    left: { wrist: [0.14, 1.18, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.claw },
+    rightEnd: { wrist: [-0.14, 1.10, 0.42] },
+    leftEnd: { wrist: [0.14, 1.10, 0.42] },
+  }),
+  Want: buildSign({
+    right: { wrist: [-0.16, 1.18, 0.45], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.claw },
+    left: { wrist: [0.16, 1.18, 0.45], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.claw },
+    rightEnd: { wrist: [-0.14, 1.16, 0.33] },
+    leftEnd: { wrist: [0.14, 1.16, 0.33] },
+  }),
+  'Please help': buildSign({
+    right: { wrist: [-0.04, 1.16, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.thumbsUp },
+    left: { wrist: [0.04, 1.08, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    move: 'lift',
+  }),
+  Medicine: buildSign({
+    right: { wrist: [-0.02, 1.18, 0.38], palm: [0.2, 0, 0], shape: HANDSHAPES.indexPoint },
+    left: { wrist: [0.06, 1.12, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [0.04, 1.14, 0.38] },
+    move: 'tap2',
+  }),
+  Milk: buildSign({
+    right: { wrist: [-0.12, 1.20, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.C },
+    left: { wrist: [0.12, 1.16, 0.38], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.C },
+    rightEnd: { wrist: [-0.12, 1.14, 0.38], shape: HANDSHAPES.fist },
+    leftEnd: { wrist: [0.12, 1.10, 0.38], shape: HANDSHAPES.fist },
+  }),
+  Mother: buildSign({
+    right: { wrist: [-0.06, 1.36, 0.33], palm: [0, Math.PI * 0.85, 0], shape: HANDSHAPES.flat },
+    move: 'tap2',
+  }),
+  Father: buildSign({
+    right: { wrist: [-0.08, 1.48, 0.33], palm: [0, Math.PI * 0.85, 0], shape: HANDSHAPES.flat },
+    move: 'tap2',
+  }),
+  Bus: buildSign({
+    right: { wrist: [-0.16, 1.18, 0.40], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.fist },
+    left: { wrist: [0.16, 1.18, 0.40], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.fist },
+    move: 'tilt',
+  }),
+  Train: buildSign({
+    right: { wrist: [-0.08, 1.18, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.twoFlat },
+    left: { wrist: [0.08, 1.16, 0.38], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.twoFlat },
+    move: 'circle',
+  }),
+  Toilet: buildSign({
+    right: { wrist: [-0.18, 1.26, 0.38], palm: [0, 0, 0], shape: HANDSHAPES.thumbsUp },
+    move: 'wag',
+  }),
+  Bathroom: buildSign({
+    right: { wrist: [-0.18, 1.26, 0.38], palm: [0, 0, 0], shape: HANDSHAPES.thumbsUp },
+    move: 'wag',
+  }),
+  Tomorrow: buildSign({
+    right: { wrist: [-0.08, 1.36, 0.34], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.thumbsUp },
+    rightEnd: { wrist: [-0.12, 1.32, 0.46], palm: [-0.3, -Math.PI / 2, 0] },
+  }),
+  Yesterday: buildSign({
+    right: { wrist: [-0.10, 1.36, 0.34], palm: [0, Math.PI * 0.85, 0], shape: HANDSHAPES.thumbsUp },
+    rightEnd: { wrist: [-0.16, 1.40, 0.30] },
+  }),
+  Now: buildSign({
+    right: { wrist: [-0.16, 1.22, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.Y },
+    left: { wrist: [0.16, 1.22, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.Y },
+    rightEnd: { wrist: [-0.16, 1.12, 0.38] },
+    leftEnd: { wrist: [0.16, 1.12, 0.38] },
+  }),
+  Later: buildSign({
+    right: { wrist: [-0.16, 1.24, 0.36], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.L },
+    rightEnd: { wrist: [-0.18, 1.20, 0.46], palm: [-0.45, -Math.PI / 2, 0] },
+  }),
+  Safe: buildSign({
+    right: { wrist: [0.04, 1.20, 0.34], palm: [0, Math.PI, 0.25], shape: HANDSHAPES.fist },
+    left: { wrist: [-0.04, 1.20, 0.35], palm: [0, Math.PI, -0.25], shape: HANDSHAPES.fist },
+    rightEnd: { wrist: [-0.20, 1.18, 0.38], palm: [0, 0, 0] },
+    leftEnd: { wrist: [0.20, 1.18, 0.38], palm: [0, 0, 0] },
+  }),
+  Danger: buildSign({
+    right: { wrist: [-0.22, 1.30, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.spread },
+    left: { wrist: [0.22, 1.30, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.spread },
+    move: 'wag',
+  }),
+  Emergency: buildSign({
+    right: { wrist: [-0.20, 1.32, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.spread },
+    left: { wrist: [0.20, 1.32, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.spread },
+    move: 'wag',
+  }),
+  Again: buildSign({
+    right: { wrist: [-0.10, 1.22, 0.38], palm: [0, Math.PI, 0], shape: HANDSHAPES.claw },
+    left: { wrist: [0.08, 1.12, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [0.04, 1.15, 0.38], palm: [-Math.PI / 2, 0, 0] },
+  }),
+  Finished: buildSign({
+    right: { wrist: [-0.14, 1.20, 0.38], palm: [0, Math.PI, 0], shape: HANDSHAPES.spread },
+    left: { wrist: [0.14, 1.20, 0.38], palm: [0, Math.PI, 0], shape: HANDSHAPES.spread },
+    rightEnd: { wrist: [-0.26, 1.18, 0.40], palm: [0, 0, 0] },
+    leftEnd: { wrist: [0.26, 1.18, 0.40], palm: [0, 0, 0] },
+  }),
+  Learn: buildSign({
+    right: { wrist: [-0.04, 1.16, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.spread },
+    left: { wrist: [0.06, 1.12, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.08, 1.46, 0.33], shape: HANDSHAPES.pinch },
+  }),
+  Work: buildSign({
+    right: { wrist: [-0.04, 1.18, 0.38], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.fist },
+    left: { wrist: [0.06, 1.12, 0.38], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.fist },
+    move: 'tap2',
+  }),
+  Play: buildSign({
+    right: { wrist: [-0.18, 1.20, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.Y },
+    left: { wrist: [0.18, 1.20, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.Y },
+    move: 'wag',
+  }),
+  Open: buildSign({
+    right: { wrist: [-0.04, 1.20, 0.38], palm: [0, 0, 0], shape: HANDSHAPES.flat },
+    left: { wrist: [0.04, 1.20, 0.38], palm: [0, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.22, 1.20, 0.38], palm: [0, -0.5, 0] },
+    leftEnd: { wrist: [0.22, 1.20, 0.38], palm: [0, 0.5, 0] },
+  }),
+  Close: buildSign({
+    right: { wrist: [-0.22, 1.20, 0.38], palm: [0, -0.5, 0], shape: HANDSHAPES.flat },
+    left: { wrist: [0.22, 1.20, 0.38], palm: [0, 0.5, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.04, 1.20, 0.38], palm: [0, 0, 0] },
+    leftEnd: { wrist: [0.04, 1.20, 0.38], palm: [0, 0, 0] },
+  }),
+  Sit: buildSign({
+    right: { wrist: [-0.04, 1.20, 0.38], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.twoFlat },
+    left: { wrist: [0.06, 1.14, 0.38], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.twoFlat },
+    rightEnd: { wrist: [0.04, 1.16, 0.38] },
+  }),
+  Stand: buildSign({
+    right: { wrist: [-0.04, 1.22, 0.38], palm: [Math.PI, 0, 0], shape: HANDSHAPES.V },
+    left: { wrist: [0.06, 1.12, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [0.04, 1.16, 0.38] },
+  }),
+  Teacher: buildSign({
+    right: { wrist: [-0.14, 1.44, 0.35], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.pinch },
+    left: { wrist: [0.14, 1.44, 0.35], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.pinch },
+    rightEnd: { wrist: [-0.18, 1.40, 0.45] },
+    leftEnd: { wrist: [0.18, 1.40, 0.45] },
+  }),
+  Student: buildSign({
+    right: { wrist: [-0.04, 1.14, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.spread },
+    left: { wrist: [0.06, 1.10, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.08, 1.46, 0.33], shape: HANDSHAPES.pinch },
+  }),
+  Money: buildSign({
+    right: { wrist: [-0.14, 1.18, 0.38], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.pinch },
+    move: 'tap2',
+  }),
+  Police: buildSign({
+    right: { wrist: [-0.12, 1.49, 0.33], palm: [0, 0.3, -0.2], shape: HANDSHAPES.flat },
+    move: 'tap2',
+  }),
+  Ambulance: buildSign({
+    right: { wrist: [-0.18, 1.26, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.spread },
+    left: { wrist: [0.18, 1.26, 0.40], palm: [0, 0, 0], shape: HANDSHAPES.spread },
+    move: 'tilt',
+  }),
+  Pain: buildSign({
+    right: { wrist: [-0.08, 1.20, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.indexPoint },
+    left: { wrist: [0.08, 1.20, 0.38], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.indexPoint },
+    move: 'tilt',
+  }),
+  How: buildSign({
+    right: { wrist: [-0.10, 1.18, 0.38], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.claw },
+    left: { wrist: [0.10, 1.18, 0.38], palm: [Math.PI / 2, 0, 0], shape: HANDSHAPES.claw },
+    rightEnd: { wrist: [-0.14, 1.20, 0.42], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+    leftEnd: { wrist: [0.14, 1.20, 0.42], palm: [-Math.PI / 2, 0, 0], shape: HANDSHAPES.flat },
+  }),
+  Are: buildSign({
+    right: { wrist: [-0.16, 1.22, 0.38], palm: [0, 0, 0], shape: HANDSHAPES.flat },
+    move: 'nod',
+  }),
+  Is: buildSign({
+    right: { wrist: [-0.16, 1.22, 0.38], palm: [0, 0, 0], shape: HANDSHAPES.flat },
+    move: 'nod',
+  }),
+  Am: buildSign({
+    right: { wrist: [-0.04, 1.22, 0.32], palm: [0, Math.PI, 0], shape: HANDSHAPES.indexPoint },
+  }),
+  This: buildSign({
+    right: { wrist: [-0.14, 1.16, 0.40], palm: [Math.PI / 3, 0, 0], shape: HANDSHAPES.indexPoint },
+    move: 'nod',
+  }),
+  That: buildSign({
+    right: { wrist: [-0.18, 1.24, 0.46], palm: [-0.2, 0, 0], shape: HANDSHAPES.indexPoint },
+  }),
+  Day: buildSign({
+    right: { wrist: [-0.18, 1.26, 0.38], palm: [0, 0, 0], shape: HANDSHAPES.indexPoint },
+    rightEnd: { wrist: [-0.04, 1.14, 0.38] },
+  }),
+  Hungry: buildSign({
+    right: { wrist: [-0.03, 1.22, 0.31], palm: [0, Math.PI, 0], shape: HANDSHAPES.C },
+    rightEnd: { wrist: [-0.03, 1.05, 0.31] },
+  }),
+  Thirsty: buildSign({
+    right: { wrist: [-0.02, 1.34, 0.33], palm: [0, Math.PI, 0], shape: HANDSHAPES.indexPoint },
+    rightEnd: { wrist: [-0.02, 1.18, 0.31] },
+  }),
+  Tired: buildSign({
+    right: { wrist: [-0.10, 1.24, 0.31], palm: [0, Math.PI, 0], shape: HANDSHAPES.claw },
+    left: { wrist: [0.10, 1.24, 0.31], palm: [0, Math.PI, 0], shape: HANDSHAPES.claw },
+    rightEnd: { wrist: [-0.12, 1.10, 0.32], palm: [-Math.PI / 3, Math.PI, 0] },
+    leftEnd: { wrist: [0.12, 1.10, 0.32], palm: [-Math.PI / 3, Math.PI, 0] },
+  }),
+  Sick: buildSign({
+    right: { wrist: [-0.04, 1.48, 0.33], palm: [0, Math.PI, 0], shape: HANDSHAPES.claw },
+    left: { wrist: [0.04, 1.14, 0.31], palm: [0, Math.PI, 0], shape: HANDSHAPES.claw },
+  }),
+  Fine: buildSign({
+    right: { wrist: [-0.06, 1.22, 0.33], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.spread },
+    rightEnd: { wrist: [-0.06, 1.22, 0.42] },
+  }),
+  OK: buildSign({
+    right: { wrist: [-0.18, 1.26, 0.39], palm: [0, 0, 0], shape: HANDSHAPES.pinch },
+    move: 'nod',
+  }),
+  Okay: buildSign({
+    right: { wrist: [-0.18, 1.26, 0.39], palm: [0, 0, 0], shape: HANDSHAPES.pinch },
+    move: 'nod',
+  }),
+  See: buildSign({
+    right: { wrist: [-0.06, 1.42, 0.34], palm: [0, Math.PI, 0], shape: HANDSHAPES.V },
+    rightEnd: { wrist: [-0.08, 1.40, 0.46] },
+  }),
+  Look: buildSign({
+    right: { wrist: [-0.06, 1.42, 0.34], palm: [0, Math.PI, 0], shape: HANDSHAPES.V },
+    rightEnd: { wrist: [-0.12, 1.38, 0.46], palm: [0, 0.4, 0] },
+  }),
+  Hear: buildSign({
+    right: { wrist: [-0.14, 1.42, 0.33], palm: [0, Math.PI * 0.7, 0], shape: HANDSHAPES.indexPoint },
+    move: 'tap2',
+  }),
+  Speak: buildSign({
+    right: { wrist: [-0.04, 1.36, 0.34], palm: [0, Math.PI * 0.85, 0], shape: HANDSHAPES.flat },
+    rightEnd: { wrist: [-0.06, 1.34, 0.44] },
+  }),
+  Talk: buildSign({
+    right: { wrist: [-0.08, 1.34, 0.36], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.indexPoint },
+    left: { wrist: [0.08, 1.34, 0.36], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.indexPoint },
+    move: 'circle',
+  }),
+  Know: buildSign({
+    right: { wrist: [-0.10, 1.48, 0.33], palm: [0, Math.PI * 0.85, 0], shape: HANDSHAPES.flat },
+    move: 'tap2',
+  }),
+  Think: buildSign({
+    right: { wrist: [-0.10, 1.48, 0.33], palm: [0, Math.PI * 0.85, 0], shape: HANDSHAPES.indexPoint },
+    move: 'tap2',
+  }),
+  Feel: buildSign({
+    right: { wrist: [-0.02, 1.22, 0.30], palm: [0, Math.PI, 0], shape: HANDSHAPES.spread },
+    rightEnd: { wrist: [-0.02, 1.30, 0.31] },
+  }),
+  Like: buildSign({
+    right: { wrist: [-0.04, 1.22, 0.31], palm: [0, Math.PI, 0], shape: HANDSHAPES.spread },
+    rightEnd: { wrist: [-0.06, 1.22, 0.42], shape: HANDSHAPES.pinch },
+  }),
+  Who: buildSign({
+    right: { wrist: [-0.06, 1.36, 0.35], palm: [0, Math.PI * 0.8, 0], shape: HANDSHAPES.indexPoint },
+    move: 'circle',
+  }),
+  Why: buildSign({
+    right: { wrist: [-0.08, 1.48, 0.33], palm: [0, Math.PI * 0.85, 0], shape: HANDSHAPES.spread },
+    rightEnd: { wrist: [-0.14, 1.42, 0.42], shape: HANDSHAPES.Y },
+  }),
+  Much: buildSign({
+    right: { wrist: [-0.12, 1.20, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.claw },
+    left: { wrist: [0.12, 1.20, 0.38], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.claw },
+    rightEnd: { wrist: [-0.28, 1.20, 0.38] },
+    leftEnd: { wrist: [0.28, 1.20, 0.38] },
+  }),
+  Very: buildSign({
+    right: { wrist: [-0.12, 1.22, 0.38], palm: [0, -Math.PI / 2, 0], shape: HANDSHAPES.V },
+    left: { wrist: [0.12, 1.22, 0.38], palm: [0, Math.PI / 2, 0], shape: HANDSHAPES.V },
+    rightEnd: { wrist: [-0.24, 1.24, 0.40] },
+    leftEnd: { wrist: [0.24, 1.24, 0.40] },
+  }),
+};
+
+const MERGED_ANIMATIONS = { ...RAW_ANIMATIONS, ...COORDINATED_SIGNS };
 
 // Both Case-Preserved and Lowercase keys mapped for 100% reliable matching
 export const SIGN_ANIMATIONS: Record<string, SignAnimation> = {
-  ...RAW_ANIMATIONS,
-  ...Object.fromEntries(Object.entries(RAW_ANIMATIONS).map(([k, v]) => [k.toLowerCase(), v])),
+  ...MERGED_ANIMATIONS,
+  ...Object.fromEntries(Object.entries(MERGED_ANIMATIONS).map(([k, v]) => [k.toLowerCase(), v])),
 };
 
 export const LEGACY_WORDS = Object.keys(LEGACY_POSES);
@@ -290,53 +846,42 @@ export function getSignAnimation(word: string | null | undefined): SignAnimation
   return undefined;
 }
 
-// Articulated handshape mappings for alphabet fingerspelling so the 3D avatar visibly signs letters
-const LETTER_HANDSHAPES: Record<string, Handshape> = {
-  A: HANDSHAPES.fist,
-  B: HANDSHAPES.flat,
-  C: HANDSHAPES.C,
-  D: HANDSHAPES.indexPoint,
-  E: HANDSHAPES.claw,
-  F: HANDSHAPES.pinch,
-  G: HANDSHAPES.indexPoint,
-  H: HANDSHAPES.twoFlat,
-  I: HANDSHAPES.fist,
-  J: HANDSHAPES.indexPoint,
-  K: HANDSHAPES.V,
-  L: HANDSHAPES.L,
-  M: HANDSHAPES.claw,
-  N: HANDSHAPES.twoFlat,
-  O: HANDSHAPES.O,
-  P: HANDSHAPES.indexPoint,
-  Q: HANDSHAPES.pinch,
-  R: HANDSHAPES.twoFlat,
-  S: HANDSHAPES.fist,
-  T: HANDSHAPES.thumbsUp,
-  U: HANDSHAPES.twoFlat,
-  V: HANDSHAPES.V,
-  W: HANDSHAPES.spread,
-  X: HANDSHAPES.claw,
-  Y: HANDSHAPES.Y,
-  Z: HANDSHAPES.indexPoint,
-};
+/**
+ * Fingerspelling registry. All 26 alphabet slots remain unvalidated until
+ * reviewed against the official two-handed ISL alphabet reference.
+ */
+export const FINGERSPELLING: Record<string, { validated: boolean; right: HandFrame | null; left: HandFrame | null }> = Object.fromEntries(
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((letter) => [letter, { validated: false, right: null, left: null }]),
+);
 
 export function letterAnimation(letter: string): SignAnimation {
   const upper = (letter || '').toUpperCase().trim();
-  const shape = LETTER_HANDSHAPES[upper] ?? HANDSHAPES.indexPoint;
+  const entry = FINGERSPELLING[upper];
 
-  // Active two-handed chest-level signing: Right hand presents letter, Left hand acts as base
-  const rightPrep = hand([-0.22, 1.25, 0.36], shape, [0, -0.15, 0.1]);
-  const rightStroke = hand([-0.24, 1.28, 0.40], shape, [0, -0.1, 0.15]);
-  const leftBase = hand([0.18, 1.12, 0.34], HANDSHAPES.flat, [0.1, 0.18, -0.1]);
+  if (entry?.validated && entry.right) {
+    const rightFrame = entry.right;
+    const leftFrame = entry.left ?? NEUTRAL.left;
+    return {
+      status: 'reviewed',
+      source: '0emXzSDO61U',
+      duration: 0.65,
+      keyframes: [
+        { right: rightFrame, left: leftFrame, t: 0, phase: 'prep' },
+        { right: rightFrame, left: leftFrame, t: 0.35, phase: 'stroke' },
+        { right: rightFrame, left: leftFrame, t: 0.65, phase: 'hold' },
+      ],
+    };
+  }
 
+  // Unverified letter: hold neutral attentive posture while the letter is displayed on screen
+  // rather than pretending to sign an unverified handshape.
   return {
     status: 'prototype',
     source: '0emXzSDO61U',
     duration: 0.65,
     keyframes: [
-      { right: rightPrep, left: leftBase, t: 0, phase: 'prep' },
-      { right: rightStroke, left: leftBase, t: 0.35, phase: 'stroke' },
-      { right: rightStroke, left: leftBase, t: 0.65, phase: 'hold' },
+      { right: NEUTRAL.right, left: NEUTRAL.left, t: 0, phase: 'prep' },
+      { right: NEUTRAL.right, left: NEUTRAL.left, t: 0.65, phase: 'hold' },
     ],
   };
 }

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { generateISLGloss } from "@/lib/isl-gloss.functions";
 import type { GlossResult } from "@/lib/isl-gloss";
 
-export default function ISLGloss({ message }: { message: string }) {
+export default function ISLGloss({ message, onPlayOnAvatar }: { message: string; onPlayOnAvatar?: (tokens: string[]) => void }) {
   const generate = useServerFn(generateISLGloss);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -100,10 +100,22 @@ export default function ISLGloss({ message }: { message: string }) {
                   </div>}
               </div>
               {current.video && <Button asChild variant="link" className="h-auto whitespace-normal px-0"><a href={`https://www.youtube.com/watch?v=${current.video}`} target="_blank" rel="noreferrer">Open official ISLRTC clip ↗</a></Button>}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" size="icon" aria-label="Previous gloss" disabled={active === 0} onClick={() => { setPlaying(false); setActive((i) => i - 1); }}><ChevronLeft /></Button>
                 <Button variant="outline" size="icon" aria-label={playing ? "Pause gloss sequence" : "Play gloss sequence"} disabled={!current.video || stale} onClick={() => { if (active === result.sequence.length - 1) setActive(0); setPlaying(!playing); }}>{playing ? <Pause /> : <Play />}</Button>
                 <Button variant="outline" size="icon" aria-label="Next gloss" disabled={active === result.sequence.length - 1} onClick={() => { setPlaying(false); setActive((i) => i + 1); }}><ChevronRight /></Button>
+                {onPlayOnAvatar && !stale && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="ml-auto"
+                    onClick={() => onPlayOnAvatar(result.sequence.map((s) => s.gloss))}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Sign gloss on 3D avatar
+                  </Button>
+                )}
               </div>
             </div>
           )}

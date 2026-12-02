@@ -12,9 +12,9 @@ export type AvatarProps = PlayerEvents & { sequence: SequenceToken[]; position: 
 function CameraRig({ close }: { close: boolean }) {
   const look = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
-    const aspect = size.width / size.height;
-    camera.position.set(0, close ? 1.28 : 0.9, (close ? 2.6 : 3.8) * Math.max(1, 0.9 / aspect));
-    look.set(0, close ? 1.27 : 0.88, 0); camera.lookAt(look);
+    const aspect = size.width / Math.max(1, size.height);
+    camera.position.set(0, close ? 1.24 : 0.9, (close ? 2.65 : 3.8) * Math.max(1, 1.05 / aspect));
+    look.set(0, close ? 1.22 : 0.88, 0); camera.lookAt(look);
   }, -3);
   return null;
 }
@@ -49,7 +49,7 @@ function Performer(props: AvatarProps) {
   return <HumanSigner pose={pose} player={player} queue={queue} />;
 }
 export default function Signer3D(props: AvatarProps) {
-  const [close, setClose] = useState(false);
+  const [close, setClose] = useState(true);
   const wrapper = useRef<HTMLDivElement>(null);
   const [colors, setColors] = useState({ stage: '', floor: '', fill: '', warm: '' });
   useEffect(() => {
