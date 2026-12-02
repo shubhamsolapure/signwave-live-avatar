@@ -1,9 +1,20 @@
 import { describe, it, expect } from 'vitest';
-import { minimumJerk, blendOrientation, blendVector, createIKResult, solveTwoBoneIK, safeWrist } from './sign-motion';
+import { minimumJerk, blendOrientation, blendVector, createIKResult, solveTwoBoneIK, safeWrist, sampleHeadTurnDemo } from './sign-motion';
 import { inspectSignerRig, isConnectedRigChain, normalizeRigBoneName, type RigNode } from './sign-rig';
 import { SIGN_ANIMATIONS, LEGACY_WORDS, blendPose, createSigningPose, sampleKeyframes, NEUTRAL, letterAnimation, isReviewedAnimation, LANDMARKS } from './sign-animations';
 import { buildPerformance, createPlayer, advancePlayer, punctuationPause } from './sign-performance';
 describe('experimental signing math', () => {
+  it('animates two voluntary head-turn demos and returns each to center', () => {
+    expect(sampleHeadTurnDemo('left', 0)).toBe(0);
+    expect(sampleHeadTurnDemo('left', 0.22)).toBeCloseTo(0.32);
+    expect(sampleHeadTurnDemo('left', 0.42)).toBeCloseTo(0.32);
+    expect(sampleHeadTurnDemo('left', 0.79)).toBeGreaterThan(0);
+    expect(sampleHeadTurnDemo('left', 0.96)).toBe(0);
+    expect(sampleHeadTurnDemo('right', 0.22)).toBeCloseTo(-0.32);
+    expect(sampleHeadTurnDemo('right', 0.42)).toBeCloseTo(-0.32);
+    expect(sampleHeadTurnDemo('right', 0.96)).toBe(0);
+    expect(sampleHeadTurnDemo('right', Number.NaN)).toBe(0);
+  });
   it('minimum jerk has bounded endpoints and midpoint', () => { expect(minimumJerk(-1)).toBe(0); expect(minimumJerk(1)).toBe(1); expect(minimumJerk(0.5)).toBe(0.5); expect(minimumJerk(2)).toBe(1); });
   it('blends into reusable vectors', () => { const out: [number,number,number] = [0,0,0]; blendVector([0,0,0],[2,4,6],0.5,out); expect(out).toEqual([1,2,3]); });
   it('solves a reachable target with exact limb lengths', () => { const out=createIKResult(); solveTwoBoneIK([0,0,0],[0.3,0,0.3],[0,-1,0],0.3,0.3,out); expect(Math.hypot(...out.elbow)).toBeCloseTo(0.3); expect(Math.hypot(out.wrist[0]-out.elbow[0],out.wrist[1]-out.elbow[1],out.wrist[2]-out.elbow[2])).toBeCloseTo(0.3); expect(out.wrist[0]).toBeCloseTo(0.3); expect(out.reachable).toBe(true); });

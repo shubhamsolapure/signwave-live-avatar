@@ -42,6 +42,8 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
   return { items, duration: start };
 }
 export function samplePerformance(item: PerformanceItem, time: number, out: SigningPose): void {
+  if (!item.supported) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }
+  if (time >= item.duration) { blendPose(item.retract, item.retract, 0, out); return; }
   const first = item.animation.keyframes[0];
   if (!first) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }
   if (time < item.prep) blendPose(item.from, first, time / item.prep, out);
