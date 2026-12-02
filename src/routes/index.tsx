@@ -623,12 +623,15 @@ function Index() {
   };
 
   const scrollToStage = () => {
-    const el = document.getElementById("workspace-section");
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    } else {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    requestAnimationFrame(() => {
+      const el = document.getElementById("workspace-section");
+      if (el) {
+        const y = Math.max(0, el.getBoundingClientRect().top + window.scrollY - 84);
+        window.scrollTo({ top: y, behavior: "smooth" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
   };
 
   const quick = ["Hello", "Thank you", "I need help", "Where is the hospital?"];
