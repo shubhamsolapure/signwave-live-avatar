@@ -1,9 +1,18 @@
 /** Allocation-free signing math. Units are metres in normalized body space. */
 export type Vec3 = [number, number, number];
+export type HeadTurnDirection = 'left' | 'right';
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export function minimumJerk(t: number): number {
   const x = clamp(t, 0, 1);
   return x * x * x * (10 + x * (-15 + 6 * x));
+}
+/** A voluntary, non-linguistic demo: turn the head, hold briefly, then return to center. */
+export function sampleHeadTurnDemo(direction: HeadTurnDirection, elapsed: number): number {
+  if (!Number.isFinite(elapsed) || elapsed <= 0 || elapsed >= 0.96) return 0;
+  const target = direction === 'left' ? 0.32 : -0.32;
+  if (elapsed < 0.22) return target * minimumJerk(elapsed / 0.22);
+  if (elapsed <= 0.62) return target;
+  return target * (1 - minimumJerk((elapsed - 0.62) / 0.34));
 }
 export function blendVector(a: Vec3, b: Vec3, t: number, out: Vec3): void {
   const k = minimumJerk(t);
@@ -11,6 +20,9 @@ export function blendVector(a: Vec3, b: Vec3, t: number, out: Vec3): void {
 }
 /** XYZ Euler input/output, shortest quaternion arc internally; no temporary objects. */
 export function blendOrientation(a: Vec3, b: Vec3, t: number, out: Vec3): void {
+  if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) {
+    out[0] = a[0]; out[1] = a[1]; out[2] = a[2]; return;
+  }
   const k = minimumJerk(t);
   if (k === 0 || k === 1) {
     const source = k === 0 ? a : b;

@@ -4,7 +4,7 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import model from '@/assets/signer_man.glb.asset.json';
-import { createIKResult, safeWrist, solveTwoBoneIK, type Vec3 } from '@/lib/sign-motion';
+import { createIKResult, safeWrist, sampleHeadTurnDemo, solveTwoBoneIK, type HeadTurnDirection, type Vec3 } from '@/lib/sign-motion';
 import { inspectSignerRig, isConnectedRigChain, normalizeRigBoneName, type SignerRigReport } from '@/lib/sign-rig';
 import { NEUTRAL, type SigningPose } from '@/lib/sign-animations';
 import type { Performance, PlayerState } from '@/lib/sign-performance';
@@ -56,7 +56,7 @@ function createHairMesh(color: string): { group: THREE.Group; geometries: THREE.
 }
 
 /** This GLB exposes mouthOpen/mouthSmile only. Neither is used for invented grammar. */
-export default function HumanSigner({ pose, player, queue }: { pose: SigningPose; player: RefObject<PlayerState>; queue: Performance }) {
+export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: SigningPose; player: RefObject<PlayerState>; queue: Performance; demoTurn: { direction: HeadTurnDirection; id: number } | null }) {
   const { scene } = useGLTF(model.url);
   const root = useMemo(() => clone(scene), [scene]);
   const bones = useRef<Record<string, BoneRig>>({});
@@ -65,6 +65,7 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
   const completeRig = useRef(false);
   const tmp = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(), world: new THREE.Quaternion(), parent: new THREE.Quaternion(), e: new THREE.Euler() }), []);
   const cosmetic = useRef(true);
+  const demoClock = useRef({ id: 0, elapsed: 0 });
   useLayoutEffect(() => {
     cosmetic.current = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const css = getComputedStyle(document.documentElement);
@@ -224,18 +225,25 @@ export default function HumanSigner({ pose, player, queue }: { pose: SigningPose
     if (bone.parent) { bone.parent.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent); }
     bone.quaternion.copy(tmp.q); bone.updateWorldMatrix(false, true);
   }
-  useFrame(({ gl }) => {
+  useFrame(({ gl }, delta) => {
     // Cosmetic motion shares the performance clock, so Pause freezes the entire pose.
     const t = cosmetic.current ? player.current.elapsed : 0;
     const item = queue.items[player.current.index];
     const grammar = item?.nonManual ?? 'none';
     const phase = player.current.time;
+    const activeDemoId = demoTurn?.id ?? 0;
+    if (demoClock.current.id !== activeDemoId) {
+      demoClock.current.id = activeDemoId;
+      demoClock.current.elapsed = 0;
+    }
+    const demoYaw = demoTurn ? sampleHeadTurnDemo(demoTurn.direction, demoClock.current.elapsed) : 0;
+    if (demoTurn && demoClock.current.elapsed < 0.96) demoClock.current.elapsed += Math.max(0, Math.min(delta, 0.05));
     const envelope = Math.sin(Math.min(1, phase / Math.max(0.001, item?.duration ?? 1)) * Math.PI);
     const nod = grammar === 'yes' ? Math.sin(phase * 7) * 0.075 * envelope : grammar === 'question' ? -0.025 * envelope : 0;
     const shake = grammar === 'negation' ? Math.sin(phase * 7) * 0.085 * envelope : 0;
     rotate(bones.current['spine'], Math.sin(t * 1.25) * 0.007, 0, 0);
-    rotate(bones.current['neck'], nod * 0.35, shake * 0.3, grammar === 'question' ? 0.025 * envelope : 0);
-    rotate(bones.current['head'], nod, shake + Math.sin(t * 0.45) * 0.01, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
+    rotate(bones.current['neck'], nod * 0.35, shake * 0.3 + demoYaw * 0.28, grammar === 'question' ? 0.025 * envelope : 0);
+    rotate(bones.current['head'], nod, shake + Math.sin(t * 0.45) * 0.01 + demoYaw * 0.72, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
     root.updateWorldMatrix(true, true);
     for (let i = 0; i < arms.current.length; i++) {
       const rig = arms.current[i], visiblePose = completeRig.current ? pose : NEUTRAL;

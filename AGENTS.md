@@ -19,3 +19,4 @@
 - The signer GLB only has mouth morphs; leave them untouched and do not infer non-manual grammar from labels without reviewed cue data; cosmetic motion uses the performance clock so pause freezes the pose.
 - Keep palm data in XYZ radians but interpolate on the shortest quaternion arc in pure math; seek/replay blends from a captured pose and completion is distinct from pausing on the last token to preserve continuous playback.
 - Dev-only `window.__signer.state` and `sim(seconds)` expose the live queue for deterministic verification; `[data-scene-ready]` marks the first loaded-model frame.
+- Keep voluntary head-turn demos visibly labeled and separate from the signing queue so they cannot be mistaken for reviewed ISL motions.

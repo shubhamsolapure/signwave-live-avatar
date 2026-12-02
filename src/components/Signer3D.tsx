@@ -3,12 +3,14 @@ import { Environment, Lightformer, ContactShadows } from '@react-three/drei';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Button } from '@/components/ui/button';
-import { Scan, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Scan, UserRound } from 'lucide-react';
 import HumanSigner from './HumanSigner';
 import { blendPose, createSigningPose, NEUTRAL } from '@/lib/sign-animations';
 import { advancePlayer, buildPerformance, createPlayer, type PlayerEvents, type SequenceToken } from '@/lib/sign-performance';
+import type { HeadTurnDirection } from '@/lib/sign-motion';
 
 export type AvatarProps = PlayerEvents & { sequence: SequenceToken[]; position: number; playing: boolean; speed?: number; revision: number };
+type DemoTurn = { direction: HeadTurnDirection; id: number };
 function CameraRig({ close }: { close: boolean }) {
   const look = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
@@ -29,7 +31,7 @@ function CameraRig({ close }: { close: boolean }) {
   }, -3);
   return null;
 }
-function Performer(props: AvatarProps) {
+function Performer(props: AvatarProps & { demoTurn: DemoTurn | null }) {
   const queue = useMemo(() => buildPerformance(props.sequence), [props.sequence]);
   const pose = useMemo(() => { const initial = createSigningPose(); blendPose(NEUTRAL, NEUTRAL, 0, initial); return initial; }, []);
   const player = useRef(createPlayer(props.position));
@@ -57,10 +59,12 @@ function Performer(props: AvatarProps) {
     const p = controls.current;
     advancePlayer(queue, player.current, Math.min(delta, 0.05), p.speed ?? 1, p.playing, pose, events);
   }, -2);
-  return <HumanSigner pose={pose} player={player} queue={queue} />;
+  return <HumanSigner pose={pose} player={player} queue={queue} demoTurn={props.demoTurn} />;
 }
 export default function Signer3D(props: AvatarProps) {
   const [close, setClose] = useState(false);
+  const [demoTurn, setDemoTurn] = useState<DemoTurn | null>(null);
+  const demoCounter = useRef(0);
   const wrapper = useRef<HTMLDivElement>(null);
   const [colors, setColors] = useState({ stage: '', floor: '', fill: '', warm: '' });
   useEffect(() => {
@@ -71,7 +75,16 @@ export default function Signer3D(props: AvatarProps) {
     const css = getComputedStyle(wrapper.current);
     setColors({ stage: css.getPropertyValue('--signer-stage').trim(), floor: css.getPropertyValue('--signer-floor').trim(), fill: css.getPropertyValue('--signer-fill').trim(), warm: css.getPropertyValue('--signer-warm').trim() });
   }, []);
+  const triggerDemoTurn = (direction: HeadTurnDirection) => {
+    demoCounter.current += 1;
+    setDemoTurn({ direction, id: demoCounter.current });
+  };
   return <div ref={wrapper} className="relative h-full w-full">
+    <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-md bg-background/95 p-1 shadow-sm" role="group" aria-label="Non-signing avatar demonstrations">
+      <span className="px-2 text-xs text-muted-foreground">Demo only · not ISL signs</span>
+      <Button variant="ghost" size="sm" className="h-9 w-9 px-0" aria-label="Look left, non-signing demo" onClick={() => triggerDemoTurn('left')} title="Turn the character's head left, then return to center"><ArrowLeft /></Button>
+      <Button variant="ghost" size="sm" className="h-9 w-9 px-0" aria-label="Look right, non-signing demo" onClick={() => triggerDemoTurn('right')} title="Turn the character's head right, then return to center"><ArrowRight /></Button>
+    </div>
     <div className="absolute bottom-3 right-3 z-10 flex gap-1 rounded-md bg-background/95 p-1" role="group" aria-label="Avatar framing">
       <Button variant={close ? 'ghost' : 'secondary'} size="sm" aria-pressed={!close} onClick={() => setClose(false)} title="Full-body framing"><UserRound />Full body</Button>
       <Button variant={close ? 'secondary' : 'ghost'} size="sm" aria-pressed={close} onClick={() => setClose(true)} title="Upper-body framing"><Scan />Upper body</Button>
@@ -87,7 +100,7 @@ export default function Signer3D(props: AvatarProps) {
         <Lightformer intensity={1} color={colors.warm} position={[-4, 2, 1]} rotation-y={Math.PI / 2} scale={[8, 5, 1]} />
       </Environment>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.012, 0]} receiveShadow><circleGeometry args={[1.3, 48]} /><meshStandardMaterial color={colors.floor} roughness={0.92} /></mesh>
-      <Suspense fallback={null}><Performer {...props} /></Suspense>
+      <Suspense fallback={null}><Performer {...props} demoTurn={demoTurn} /></Suspense>
       <ContactShadows position={[0, -0.01, 0]} opacity={0.32} blur={2.5} scale={3.2} far={2} resolution={128} frames={1} />
     </Canvas>}
   </div>;
