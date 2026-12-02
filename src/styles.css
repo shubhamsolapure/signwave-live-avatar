@@ -194,8 +194,8 @@
   line-height: 1.15;
 }
 .app-shell .avatar-frame {
-  min-height: 340px;
-  height: clamp(340px, 48vw, 520px);
+  min-height: 280px;
+  height: min(clamp(300px, 42vw, 480px), calc(100dvh - 11rem));
   background: radial-gradient(ellipse at 50% 25%, oklch(.98 .025 80), var(--color-muted));
 }
 .dark .app-shell .avatar-frame {

@@ -622,6 +622,15 @@ function Index() {
     setAvatarRevision((r) => r + 1);
   };
 
+  const scrollToStage = () => {
+    const el = document.getElementById("workspace-section");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
   const quick = ["Hello", "Thank you", "I need help", "Where is the hospital?"];
 
   const phraseGroups = [
@@ -680,7 +689,7 @@ function Index() {
           </header>
 
           {/* Interactive Workspace: 2-Column Desktop Grid */}
-          <div id="workspace-section" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div id="workspace-section" className="scroll-mt-20 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column (7 cols): Stage, 3D Avatar / Video Frame, Playback & Original Message */}
             <div className="lg:col-span-7 space-y-4">
               {/* Mode Toggle Controls */}
@@ -1129,7 +1138,7 @@ function Index() {
                     setIdx(0);
                     setPlaying(tokens.length > 0);
                     setTranslationNotice("Playing AI-glossed ISL token order on 3D avatar.");
-                    window.scrollTo({ top: 0, behavior: "smooth" });
+                    scrollToStage();
                   }}
                 />
               </section>
@@ -1186,7 +1195,7 @@ function Index() {
                           onClick={() => {
                             setText(phrase);
                             go(phrase);
-                            window.scrollTo({ top: 0, behavior: "smooth" });
+                            scrollToStage();
                           }}
                         >
                           {phrase}
@@ -1318,7 +1327,7 @@ function Index() {
                     onClick={() => {
                       setText(w);
                       go(w);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
+                      scrollToStage();
                     }}
                     title={`Click to sign "${w}"`}
                   >
