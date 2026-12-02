@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import type { ErrorInfo, ReactNode } from "react";
 import { ClientOnly } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,7 +20,7 @@ import {
   Volume2,
   Globe,
 } from "lucide-react";
-import { SIGN_ANIMATIONS, getSignAnimation } from "@/lib/sign-animations";
+import { getSignAnimation, isReviewedAnimation } from "@/lib/sign-animations";
 import type { SequenceToken } from "@/lib/sign-performance";
 import ISLGloss from "@/components/ISLGloss";
 import Navbar from "@/components/Navbar";
@@ -28,7 +29,7 @@ import PracticeTracker from "@/components/PracticeTracker";
 import SignQuiz from "@/components/SignQuiz";
 import GrammarGuide from "@/components/GrammarGuide";
 const Signer3D = lazy(() => import("@/components/Signer3D"));
-import { translate, APPROVED_SIGNS, ISLRTC_ALPHABET_VIDEO, type Step } from "@/lib/isl";
+import { translate, APPROVED_SIGNS, ISLRTC_ALPHABET_VIDEO, splitIntoDisplayLetters, type Step } from "@/lib/isl";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -172,9 +173,13 @@ type Frame = {
   how: string;
   verified: boolean;
   validatedAnimation: boolean;
+  /** True when a procedural 3D demo exists but has not been reviewed as ISL. */
+  illustrativeAnimation?: boolean;
   word: string | null;
   video: string | null;
   lookupUrl: string | null;
+  /** Text-only fallback for scripts without a mapped ISL sign or fingerspelling. */
+  textOnly?: boolean;
 };
 
 function toFrames(steps: Step[]): Frame[] {
@@ -182,10 +187,12 @@ function toFrames(steps: Step[]): Frame[] {
     s.kind === "sign"
       ? [{
           label: s.sign.word,
+          sourceWord: s.source,
           big: s.sign.emoji,
           how: s.sign.how,
           verified: Boolean(s.sign.video),
-          validatedAnimation: s.sign.validatedAnimation === true || Boolean(getSignAnimation(s.sign.word)),
+          // A prototype animation is never evidence of a reviewed ISL sign.
+          validatedAnimation: false,
           word: s.sign.word,
           video: s.sign.video || DEF_ISL_VIDEO_LOOKUPS[(s.sign.word || "").toLowerCase()]?.video || null,
           lookupUrl: DEF_ISL_VIDEO_LOOKUPS[(s.sign.word || "").toLowerCase()] || s.sign.video
@@ -195,6 +202,7 @@ function toFrames(steps: Step[]): Frame[] {
       : DEF_ISL_VIDEO_LOOKUPS[s.source.toLowerCase()]
         ? [{
             label: s.source,
+            sourceWord: s.source,
             big: s.source.toUpperCase(),
             how: DEF_ISL_VIDEO_LOOKUPS[s.source.toLowerCase()].label,
             verified: false,
@@ -203,13 +211,28 @@ function toFrames(steps: Step[]): Frame[] {
             video: DEF_ISL_VIDEO_LOOKUPS[s.source.toLowerCase()].video,
             lookupUrl: null,
           }]
-        : s.letters.map((l, i) => ({
-            label: `Spell "${s.source}" · ${i + 1}/${s.letters.length}`,
-            big: l,
-            how: `Articulated fingerspelling handshape for ${l}.`,
+        : !/^[A-Za-z0-9]+$/.test(s.source)
+        ? splitIntoDisplayLetters(s.source).map((letter, i, letters) => ({
+            label: `Letter ${i + 1}/${letters.length} · “${s.source}”`,
+            big: letter,
+            how: `No ISL sign is mapped for this word. Showing original-script letter ${i + 1} of ${letters.length}.`,
             verified: false,
             validatedAnimation: false,
             word: null,
+            sourceWord: s.source,
+            textOnly: true,
+            video: null,
+            lookupUrl: "https://divyangjan.depwd.gov.in/islrtc/",
+          }))
+        : s.letters.map((l, i) => ({
+            label: `Spell "${s.source}" · ${i + 1}/${s.letters.length}`,
+            big: l,
+            how: `Illustrative prototype movement for letter ${l}; this is not verified ISL fingerspelling. Use the official alphabet video reference for accurate handshapes.`,
+            verified: false,
+            validatedAnimation: false,
+            illustrativeAnimation: true,
+            word: null,
+            sourceWord: s.source,
             video: null,
             lookupUrl: ALL_DICTIONARY_LOOKUPS[s.source.toLowerCase()]?.url ?? "https://divyangjan.depwd.gov.in/islrtc/",
           })),
@@ -220,13 +243,39 @@ function toAvatarFrames(message: string): Frame[] {
   return (message.match(/[^,.;!?]+[,.;!?]*/g) ?? []).flatMap((clause) => {
     const punctuation = clause.match(/[,.;!?]+$/)?.[0] ?? "";
     const expanded = toFrames(translate(clause)).flatMap((frame): Frame[] => {
-      const candidate = frame.word || frame.label;
+      // These frames already represent one letter; never re-expand their
+      // descriptive label into unrelated characters.
+      if (frame.textOnly) return [frame];
+      if (!frame.word && /^[A-Za-z0-9]$/.test(frame.big)) return [{ ...frame, how: `On-screen letter ${frame.big} only; no reviewed ISL fingerspelling motion is available. The avatar remains neutral. Use the official alphabet video reference for accurate handshapes.` }];
+
+      const candidate = frame.sourceWord || frame.word || frame.label;
       const anim = getSignAnimation(candidate);
       if (anim) {
-        return [{ ...frame, word: candidate, validatedAnimation: true }];
+        const reviewed = isReviewedAnimation(anim);
+        return [{
+          ...frame,
+          word: frame.word || candidate,
+          validatedAnimation: reviewed,
+          illustrativeAnimation: !reviewed,
+          how: reviewed
+            ? frame.how
+            : 'No reviewed 3D motion is available. The prototype is NOT validated ISL and is not motion-captured; the avatar remains neutral. Use the official video reference for accurate signing.',
+        }];
       }
-      const raw = (frame.word || frame.label || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-      if (!raw) return [];
+      const raw = candidate.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (!raw) {
+        const preserved = frame.word || frame.label || "";
+        return [{
+          ...frame,
+          word: null,
+          sourceWord: preserved,
+          big: preserved,
+          label: `Text preserved · ${preserved}`,
+          how: "No mapped 3D sign or supported fingerspelling is available for this script. The original text is shown without inventing a gesture.",
+          validatedAnimation: false,
+          textOnly: true,
+        }];
+      }
       const letters = raw.split("");
       return letters.map((letter, i) => ({
         ...frame,
@@ -234,8 +283,9 @@ function toAvatarFrames(message: string): Frame[] {
         sourceWord: frame.word || frame.label || "",
         big: letter,
         label: `Spell "${frame.word || frame.label}" · ${i + 1}/${letters.length}`,
-        how: `Fingerspelling letter "${letter}" shown on screen (check Official video reference for two-handed ISL alphabet).`,
+        how: `On-screen letter ${letter} only; no reviewed ISL fingerspelling motion is available. The avatar remains neutral. Use the official alphabet video reference for accurate handshapes.`,
         validatedAnimation: false,
+        illustrativeAnimation: true,
       }));
     });
     const last = expanded[expanded.length - 1];
@@ -244,11 +294,49 @@ function toAvatarFrames(message: string): Frame[] {
   });
 }
 
+class Signer3DErrorBoundary extends Component<
+  { children: ReactNode; onUseVideos: () => void },
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    // Keep a GLB/WebGL failure inside the avatar panel rather than replacing
+    // the entire translator with the root application error screen.
+    console.error("SignWave 3D avatar failed", error, info.componentStack);
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <div className="grid h-full w-full place-items-center p-6 text-center" role="alert">
+          <div className="max-w-sm space-y-3">
+            <span className="text-4xl" aria-hidden="true">🤟</span>
+            <p className="font-semibold text-foreground">The 3D avatar could not load on this device.</p>
+            <p className="text-sm text-muted-foreground">
+              Your text translator and original video-reference mode are still available.
+            </p>
+            <button type="button" className="chip" onClick={this.props.onUseVideos}>
+              Use official video references
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function Index() {
   const [text, setText] = useState("");
   const [frames, setFrames] = useState<Frame[]>([]);
   const [avatarFrames, setAvatarFrames] = useState<Frame[]>([]);
   const [avatarRevision, setAvatarRevision] = useState(0);
+  const avatarCompleted = useRef(false);
   const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [listening, setListening] = useState(false);
@@ -267,54 +355,96 @@ function Index() {
   const [isRecognizing, setIsRecognizing] = useState(false);
   const activeRecognizerRef = useRef<any>(null);
   const recognitionErrorOccurredRef = useRef(false);
+  const recognitionPendingRef = useRef(false);
+  const manualStopRecognizerRef = useRef<any>(null);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem("signwave_practiced_signs");
       if (saved) {
-        setPracticedCount(JSON.parse(saved).length);
+        const parsed: unknown = JSON.parse(saved);
+        setPracticedCount(
+          Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string").length : 0,
+        );
       }
     } catch {}
   }, []);
 
   useEffect(() => {
     return () => {
-      if (activeRecognizerRef.current) {
+      // Clear the ref before aborting so late browser events cannot update state
+      // after this page has unmounted.
+      const recognizer = activeRecognizerRef.current;
+      activeRecognizerRef.current = null;
+      recognitionPendingRef.current = false;
+      manualStopRecognizerRef.current = null;
+      if (recognizer) {
         try {
-          activeRecognizerRef.current.abort();
+          recognizer.abort();
         } catch {}
       }
     };
   }, []);
 
   const toggleVoiceInput = async () => {
-    if (isRecognizing && activeRecognizerRef.current) {
+    // Stop or cancel the active recognizer before starting another one.
+    if (activeRecognizerRef.current) {
+      const current = activeRecognizerRef.current;
       try {
-        activeRecognizerRef.current.stop();
-      } catch {}
+        if (isRecognizing) {
+          // A deliberate Stop & Sign should use the exact transcript currently
+          // visible in the input, including the browser's latest interim words.
+          manualStopRecognizerRef.current = current;
+          current.stop();
+        } else {
+          if (manualStopRecognizerRef.current === current) manualStopRecognizerRef.current = null;
+          current.abort();
+        }
+      } catch {
+        if (manualStopRecognizerRef.current === current) manualStopRecognizerRef.current = null;
+      }
       setIsRecognizing(false);
       return;
     }
 
+    // A permission prompt can take several seconds. Prevent double-clicks from
+    // creating overlapping SpeechRecognition instances while it is pending.
+    if (recognitionPendingRef.current) return;
+
     setVoiceError("");
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) {
-      setVoiceError("Speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari.");
+      setVoiceError("Speech recognition is not supported in this browser. Please use Chrome or Edge on the live HTTPS website.");
       setMicOk(false);
       return;
     }
 
+    recognitionPendingRef.current = true;
     try {
       if (navigator.mediaDevices?.getUserMedia) {
-        await navigator.mediaDevices.getUserMedia({ audio: true }).catch((err) => {
-          if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
-            throw new Error("Microphone permission was denied. Please allow microphone access in your browser address bar.");
+        try {
+          const permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          // This request checks permission only. SpeechRecognition manages its
+          // own audio input, so release this temporary stream immediately.
+          permissionStream.getTracks().forEach((track) => track.stop());
+        } catch (err: any) {
+          if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError" || err?.name === "SecurityError") {
+            throw new Error("Microphone access was denied. Allow microphone permission for this site in Chrome, then try again.");
           }
-        });
+          if (err?.name === "NotFoundError" || err?.name === "DevicesNotFoundError") {
+            throw new Error("No microphone was found. Connect or enable a microphone, then try again.");
+          }
+          if (err?.name === "NotReadableError" || err?.name === "TrackStartError") {
+            throw new Error("The microphone is already in use by another application. Close that application and try again.");
+          }
+          throw err;
+        }
       }
 
+      // Discard any stale instance before creating a fresh recognizer.
       if (activeRecognizerRef.current) {
         try { activeRecognizerRef.current.abort(); } catch {}
+        activeRecognizerRef.current = null;
       }
 
       const recognizer = new SR();
@@ -324,9 +454,11 @@ function Index() {
       recognizer.maxAlternatives = 1;
 
       let recordedTranscript = "";
+      let latestTranscript = "";
       recognitionErrorOccurredRef.current = false;
 
       recognizer.onstart = () => {
+        recognitionPendingRef.current = false;
         setIsRecognizing(true);
         setVoiceError("");
       };
@@ -342,9 +474,14 @@ function Index() {
             interim += item[0].transcript;
           }
         }
-        const combined = (final + interim).replace(/\s+/g, " ").trim();
+
+        const finalText = final.replace(/\s+/g, " ").trim();
+        const combined = (finalText + " " + interim).replace(/\s+/g, " ").trim();
+        // Only submit confirmed final speech. Interim text is shown live but is
+        // not silently translated if the recognition service ends unexpectedly.
+        if (finalText) recordedTranscript = finalText;
         if (combined) {
-          recordedTranscript = combined;
+          latestTranscript = combined;
           setText(combined);
         }
       };
@@ -353,31 +490,46 @@ function Index() {
         console.warn("Speech recognition error:", event?.error);
         if (event?.error === "not-allowed" || event?.error === "service-not-allowed") {
           recognitionErrorOccurredRef.current = true;
-          setVoiceError("Microphone access was blocked. Please permit microphone access in your browser settings.");
+          setVoiceError("Microphone access was blocked. Allow microphone permission in your browser settings.");
           setIsRecognizing(false);
         } else if (event?.error === "network") {
           recognitionErrorOccurredRef.current = true;
-          setVoiceError("Network issue reaching speech recognition service. Please check your internet connection.");
+          setVoiceError("The browser speech service could not be reached. Check your internet connection and try again.");
           setIsRecognizing(false);
-        } else if (event?.error !== "no-speech") {
+        } else if (event?.error === "audio-capture") {
+          recognitionErrorOccurredRef.current = true;
+          setVoiceError("No usable microphone input was detected. Check your microphone connection.");
+          setIsRecognizing(false);
+        } else if (event?.error !== "no-speech" && event?.error !== "aborted") {
           setVoiceError(`Voice input error: ${event?.error || "please try again"}`);
         }
       };
 
       recognizer.onend = () => {
-        setIsRecognizing(false);
+        recognitionPendingRef.current = false;
+        // Ignore events from an instance that has already been replaced or
+        // cancelled by unmount cleanup.
+        if (activeRecognizerRef.current !== recognizer) return;
         activeRecognizerRef.current = null;
+        const wasManualStop = manualStopRecognizerRef.current === recognizer;
+        if (wasManualStop) manualStopRecognizerRef.current = null;
+        setIsRecognizing(false);
         const finalWord = recordedTranscript.trim();
-        if (finalWord && !recognitionErrorOccurredRef.current) {
-          go(finalWord);
+        const transcript = wasManualStop ? (latestTranscript.trim() || finalWord) : finalWord;
+        if (transcript && !recognitionErrorOccurredRef.current) {
+          go(transcript);
         }
       };
 
+      manualStopRecognizerRef.current = null;
       activeRecognizerRef.current = recognizer;
       recognizer.start();
     } catch (err: any) {
+      recognitionPendingRef.current = false;
+      activeRecognizerRef.current = null;
+      manualStopRecognizerRef.current = null;
       setIsRecognizing(false);
-      setVoiceError(err?.message || "Could not start microphone. Check browser permissions.");
+      setVoiceError(err?.message || "Could not start the microphone. Check browser permissions and try again.");
     }
   };
 
@@ -385,15 +537,22 @@ function Index() {
     if (!playing || mode === "avatar") return;
     if (idx >= frames.length - 1) return setPlaying(false);
     const isClip = mode === "hybrid" && !!frames[idx]?.video && !frames[idx]?.validatedAnimation;
+    // YouTube clips have different durations. Use their ended event when
+    // available and keep a generous timeout only as a fallback for blocked
+    // player messages; never skip a clip after a short fixed 15-second window.
     const t = setTimeout(
       () => setIdx((i) => i + 1),
-      (isClip ? 15000 : frames[idx]?.verified ? 2200 : 1100) * (slowPlayback ? 1.8 : 1),
+      (isClip ? 60000 : frames[idx]?.verified ? 2200 : 1100) * (slowPlayback ? 1.8 : 1),
     );
     const onMsg = (e: MessageEvent) => {
-      if (!isClip || typeof e.data !== "string" || !e.origin.includes("youtube")) return;
+      const trustedYouTubeOrigin =
+        e.origin === "https://www.youtube-nocookie.com" || e.origin === "https://www.youtube.com";
+      if (!isClip || typeof e.data !== "string" || !trustedYouTubeOrigin) return;
       try {
         const d = JSON.parse(e.data);
-        if (d?.info?.playerState === 0 || (d?.event === "onStateChange" && d?.info === 0)) setIdx((i) => i + 1);
+        const playerState = d?.event === "onStateChange" ? d.info : d?.info?.playerState;
+        if (playerState === 0) setIdx((i) => i + 1);
+        else if (playerState === 2) setPlaying(false);
       } catch {}
     };
     window.addEventListener("message", onMsg);
@@ -404,12 +563,15 @@ function Index() {
   }, [playing, idx, frames, mode, slowPlayback]);
 
   const go = (t = text) => {
+    // Keep the user's selected display mode when translating.
+    // Avatar mode plays the 3D sequence; video mode plays available reference clips.
     setVoiceError("");
     setTranslationNotice("");
     const f = toFrames(translate(t));
     setFrames(f);
     setAvatarFrames(toAvatarFrames(t));
     setAvatarRevision((r) => r + 1);
+    avatarCompleted.current = false;
     setIdx(0);
     setPlaying(f.length > 0);
     if (!t.trim()) {
@@ -417,31 +579,44 @@ function Index() {
     } else if (f.length === 0) {
       setTranslationNotice("No words could be processed. Try a short phrase using letters and spaces.");
     } else if (mode === "hybrid" && f.some((frame) => frame.video)) {
-      setTranslationNotice("Each word's reference video plays in sequence. Use Pause or Slow playback as needed.");
+      setTranslationNotice("Available official reference clips play in sequence. Words without a mapped clip show their dictionary or letter fallback.");
+    } else if (mode === "avatar") {
+      setTranslationNotice("Playing the 3D avatar sequence. Unreviewed signs remain neutral and are shown using the on-screen text or letter fallback.");
     }
   };
 
-  const copyMessage = () => {
+  const copyMessage = async () => {
     if (!text) return;
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard access is unavailable in this browser.");
+      }
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setTranslationNotice("Clipboard access was blocked. Select the original message and copy it manually.");
+    }
   };
 
   const displayFrames = mode === "avatar" ? avatarFrames : frames;
   const cur = displayFrames[idx];
   const avatarSequence = useMemo<SequenceToken[]>(
-    () => avatarFrames.map((f) => ({ word: f.word, letter: f.word ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord })),
+    // Text-only fallback frames remain in sequence order as neutral holds,
+    // so the caption index cannot drift from the avatar's playback index.
+    () => avatarFrames.map((f) => ({ word: f.word, letter: f.word || f.textOnly ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord, textOnly: f.textOnly })),
     [avatarFrames],
   );
 
   const seek = (index: number, play = false) => {
+    avatarCompleted.current = false;
     setIdx(index);
     setPlaying(play);
     setAvatarRevision((r) => r + 1);
   };
 
   const changeMode = (next: "avatar" | "hybrid") => {
+    avatarCompleted.current = false;
     setMode(next);
     setIdx(0);
     setAvatarRevision((r) => r + 1);
@@ -466,14 +641,20 @@ function Index() {
     .filter((group) => group.items.length > 0);
 
   const badgeText = (() => {
+    if (cur?.textOnly) return "Text preserved · no mapped 3D sign";
+    if (mode === "hybrid" && cur?.word && !cur?.video && !/^[A-Za-z0-9]+$/.test(cur.word)) return "Text preserved · dictionary lookup needed";
     if (mode === "hybrid" && cur?.validatedAnimation) return "ISL animation reviewed and validated";
     if (mode === "hybrid" && cur?.video) return "Official reference video · confirm sign & context";
-    if (mode === "avatar" && cur?.word && cur?.video) return "3D Prototype · Official clip available";
-    if (mode === "avatar" && cur?.word) return "Experimental 3D gesture · confirm with ISLRTC";
-    return "Fingerspelling · two-hand alphabet";
+    if (mode === "avatar" && cur?.validatedAnimation) return "Reviewed 3D motion · source recorded";
+    if (mode === "avatar" && cur?.illustrativeAnimation) return "No reviewed 3D motion · not verified ISL · avatar neutral";
+    if (mode === "avatar" && cur?.word && cur?.video) return "Video match · no reviewed 3D animation";
+    if (mode === "avatar" && cur?.word) return "3D animation unavailable · use text fallback";
+    if (mode === "avatar") return "On-screen letter fallback · avatar neutral";
+    return "Fingerspelling · official video reference";
   })();
 
-  const currentActiveWord = cur?.word || (cur?.label ? cur.label.replace(/^Spell ["“]|["”] ·.*$/g, "") : null);
+  const currentActiveWord =
+    cur?.sourceWord || cur?.word || (cur?.label ? cur.label.replace(/^Spell ["“]|["”] ·.*$/g, "") : null);
 
   return (
     <div className="min-h-screen bg-background text-foreground transition-colors flex flex-col">
@@ -545,7 +726,18 @@ function Index() {
                     </div>
                   ) : cur ? (
                     <div className="relative h-full w-full">
-                      {!cur.word ? (
+                      {cur.textOnly ? (
+                        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+                          <span className="font-display text-7xl font-bold text-foreground">{cur.big}</span>
+                          <p className="font-semibold text-foreground">{cur.label}</p>
+                          <p className="max-w-md text-xs text-muted-foreground">
+                            {cur.how} This character is shown for spelling practice; it is not presented as a verified ISL sign.
+                          </p>
+                          <a className="chip text-xs" href="https://divyangjan.depwd.gov.in/islrtc/" target="_blank" rel="noreferrer">
+                            Check the official ISLRTC dictionary ↗
+                          </a>
+                        </div>
+                      ) : !cur.word ? (
                         <>
                           <iframe
                             key="isl-alphabet-reference"
@@ -599,18 +791,20 @@ function Index() {
                   )
                 ) : (
                   <ClientOnly fallback={null}>
-                    <Suspense fallback={<div className="grid h-full place-items-center p-6 text-center text-muted-foreground">Loading 3D avatar…</div>}>
-                      <Signer3D
-                        sequence={avatarSequence}
-                        position={idx}
-                        revision={avatarRevision}
-                        playing={mode === "avatar" && playing}
-                        speed={slowPlayback ? 1 / 1.8 : 1}
-                        onSignStart={setIdx}
-                        onSignComplete={() => {}}
-                        onSequenceComplete={() => setPlaying(false)}
-                      />
-                    </Suspense>
+                    <Signer3DErrorBoundary onUseVideos={() => changeMode("hybrid")}>
+                      <Suspense fallback={<div className="grid h-full place-items-center p-6 text-center text-muted-foreground">Loading 3D avatar…</div>}>
+                        <Signer3D
+                          sequence={avatarSequence}
+                          position={idx}
+                          revision={avatarRevision}
+                          playing={mode === "avatar" && playing}
+                          speed={slowPlayback ? 1 / 1.8 : 1}
+                          onSignStart={setIdx}
+                          onSignComplete={() => {}}
+                          onSequenceComplete={() => { avatarCompleted.current = true; setPlaying(false); }}
+                        />
+                      </Suspense>
+                    </Signer3DErrorBoundary>
                   </ClientOnly>
                 )}
                 {mode === "avatar" && cur && !cur.word && <span className="avatar-letter">{cur.big}</span>}
@@ -694,7 +888,7 @@ function Index() {
                         size="icon"
                         className="rounded-xl h-9 w-9"
                         onClick={() => {
-                          if (idx >= displayFrames.length - 1 && !playing) seek(0, true);
+                          if (!playing && (mode === "avatar" ? avatarCompleted.current : idx >= displayFrames.length - 1)) seek(0, true);
                           else setPlaying(!playing);
                         }}
                         aria-label={playing ? "Pause" : "Play"}
@@ -930,6 +1124,7 @@ function Index() {
                     setFrames(toFrames(translate(glossText)));
                     setAvatarFrames(toAvatarFrames(glossText));
                     setAvatarRevision((r) => r + 1);
+                    avatarCompleted.current = false;
                     setMode("avatar");
                     setIdx(0);
                     setPlaying(tokens.length > 0);
@@ -943,6 +1138,7 @@ function Index() {
               <PracticeTracker
                 currentWord={currentActiveWord}
                 onMarkPracticed={() => setPracticedCount((c) => c + 1)}
+                onReset={() => setPracticedCount(0)}
               />
             </div>
           </div>

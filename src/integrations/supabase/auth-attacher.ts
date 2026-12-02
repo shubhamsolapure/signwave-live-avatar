@@ -6,8 +6,19 @@ import { supabase } from './client'
 // the browser never attaches the bearer token to serverFn RPCs.
 export const attachSupabaseAuth = createMiddleware({ type: 'function' }).client(
   async ({ next }) => {
-    const { data } = await supabase.auth.getSession()
-    const token = data.session?.access_token
+    // Supabase auth is optional for stateless features such as AI glossing.
+    // A missing environment variable or temporary auth outage must not disable
+    // every server function; authenticated endpoints must enforce auth server-side.
+    let token: string | undefined
+    try {
+      const { data } = await supabase.auth.getSession()
+      token = data.session?.access_token
+    } catch (error) {
+      console.warn('[SignWave] Supabase session unavailable; continuing without optional auth.', error)
+    }
+
+    // Call the downstream function exactly once. Network/server errors must not
+    // trigger a second POST through this middleware.
     return next({
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })

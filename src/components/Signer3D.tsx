@@ -5,22 +5,33 @@ import * as THREE from 'three';
 import { Button } from '@/components/ui/button';
 import { Scan, UserRound } from 'lucide-react';
 import HumanSigner from './HumanSigner';
-import { createSigningPose } from '@/lib/sign-animations';
+import { blendPose, createSigningPose, NEUTRAL } from '@/lib/sign-animations';
 import { advancePlayer, buildPerformance, createPlayer, type PlayerEvents, type SequenceToken } from '@/lib/sign-performance';
 
 export type AvatarProps = PlayerEvents & { sequence: SequenceToken[]; position: number; playing: boolean; speed?: number; revision: number };
 function CameraRig({ close }: { close: boolean }) {
   const look = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
-    const aspect = size.width / Math.max(1, size.height);
-    camera.position.set(0, close ? 1.24 : 0.9, (close ? 2.65 : 3.8) * Math.max(1, 1.05 / aspect));
-    look.set(0, close ? 1.22 : 0.88, 0); camera.lookAt(look);
+    const aspect = Math.max(0.35, size.width / Math.max(1, size.height));
+    const perspective = camera instanceof THREE.PerspectiveCamera ? camera : null;
+    const halfFovTangent = Math.tan(THREE.MathUtils.degToRad(perspective?.fov ?? 32) / 2);
+    // The signer uses a normalized 1.7-unit body and wrist targets up to ±0.55.
+    // Fit both hands horizontally as well as the chosen body height, especially in portrait layouts.
+    const signingWidth = 1.38;
+    const framingHeight = close ? 1.22 : 1.88;
+    const horizontalDistance = signingWidth / (2 * halfFovTangent * aspect);
+    const verticalDistance = framingHeight / (2 * halfFovTangent);
+    const minDistance = close ? 2.65 : 3.35;
+    const distance = Math.max(horizontalDistance, verticalDistance, minDistance);
+    camera.position.set(0, close ? 1.24 : 0.9, distance);
+    look.set(0, close ? 1.22 : 0.88, 0);
+    camera.lookAt(look);
   }, -3);
   return null;
 }
 function Performer(props: AvatarProps) {
   const queue = useMemo(() => buildPerformance(props.sequence), [props.sequence]);
-  const pose = useMemo(() => createSigningPose(), []);
+  const pose = useMemo(() => { const initial = createSigningPose(); blendPose(NEUTRAL, NEUTRAL, 0, initial); return initial; }, []);
   const player = useRef(createPlayer(props.position));
   const controls = useRef(props); controls.current = props;
   const reported = useRef(props.position);
@@ -29,9 +40,9 @@ function Performer(props: AvatarProps) {
     onSignComplete: (index) => controls.current.onSignComplete?.(index),
     onSequenceComplete: () => controls.current.onSequenceComplete?.(),
   }), []);
-  useEffect(() => { player.current = createPlayer(props.position); reported.current = props.position; }, [queue, props.revision]);
+  useEffect(() => { player.current = createPlayer(props.position, pose); reported.current = props.position; }, [queue, props.revision, pose]);
   useEffect(() => {
-    if (props.position !== reported.current) { player.current = createPlayer(props.position); reported.current = props.position; }
+    if (props.position !== reported.current) { player.current = createPlayer(props.position, pose); reported.current = props.position; }
   }, [props.position]);
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -49,9 +60,12 @@ function Performer(props: AvatarProps) {
   return <HumanSigner pose={pose} player={player} queue={queue} />;
 }
 export default function Signer3D(props: AvatarProps) {
-  const [close, setClose] = useState(true);
+  const [close, setClose] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const [colors, setColors] = useState({ stage: '', floor: '', fill: '', warm: '' });
+  useEffect(() => {
+    setClose(window.matchMedia('(max-width: 767px)').matches);
+  }, []);
   useEffect(() => {
     if (!wrapper.current) return;
     const css = getComputedStyle(wrapper.current);
@@ -62,7 +76,7 @@ export default function Signer3D(props: AvatarProps) {
       <Button variant={close ? 'ghost' : 'secondary'} size="sm" aria-pressed={!close} onClick={() => setClose(false)} title="Full-body framing"><UserRound />Full body</Button>
       <Button variant={close ? 'secondary' : 'ghost'} size="sm" aria-pressed={close} onClick={() => setClose(true)} title="Upper-body framing"><Scan />Upper body</Button>
     </div>
-    {colors.stage && <Canvas shadows camera={{ position: [0, 0.9, 3.8], fov: 32 }} dpr={[1, 1.5]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}>
+    {colors.stage && <Canvas shadows="basic" camera={{ position: [0, 0.9, 3.8], fov: 32 }} dpr={[1, 1.5]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}>
       <CameraRig close={close} />
       <color attach="background" args={[colors.stage]} />
       <ambientLight intensity={0.7} />

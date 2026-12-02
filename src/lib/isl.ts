@@ -22,6 +22,32 @@ export function lookupSign(w: string): Sign | undefined {
 
 export const ISLRTC_ALPHABET_VIDEO = "0emXzSDO61U";
 
+/**
+ * Split a word into displayable grapheme letters. Intl.Segmenter keeps Devanagari
+ * consonant clusters and vowel marks together; the regex is a fallback for older
+ * runtimes. These are displayed characters, not claims of a Devanagari ISL handshape.
+ */
+export function splitIntoDisplayLetters(value: string): string[] {
+  const normalized = value.normalize("NFC");
+  type Segment = { segment: string };
+  type SegmenterLike = { segment(input: string): Iterable<Segment> };
+  const IntlWithSegmenter = Intl as unknown as {
+    Segmenter?: new (
+      locales?: string | string[],
+      options?: { granularity: "grapheme" },
+    ) => SegmenterLike;
+  };
+
+  if (IntlWithSegmenter.Segmenter) {
+    const segmenter = new IntlWithSegmenter.Segmenter(undefined, { granularity: "grapheme" });
+    return Array.from(segmenter.segment(normalized), (part) => part.segment);
+  }
+
+  return normalized.match(/\P{M}\p{M}*(?:(?:\u094D|\u09CD|\u0D4D|\u0B4D|\u0BCD)\p{M}*\P{M}\p{M}*)*/gu)
+    ?? Array.from(normalized);
+}
+
+
 // Approved = has an official ISLRTC dictionary video (youtube.com/@islrtc).
 // Any other word is fingerspelled letter by letter (never guessed).
 export const APPROVED_SIGNS: Record<string, Sign> = {
@@ -224,7 +250,9 @@ export function translate(text: string): Step[] {
 
   const cleaned = raw
     .toLowerCase()
-    .replace(/[^a-z0-9\s']/g, " ")
+    // Preserve non-Latin letters (including Devanagari) so unsupported Hindi
+    // words remain visible instead of silently disappearing during translation.
+    .replace(/[^\p{L}\p{M}\p{N}\s']/gu, " ")
     .replace(/'/g, "")
     .replace(/\s+/g, " ")
     .trim()

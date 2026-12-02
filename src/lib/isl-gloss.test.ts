@@ -22,7 +22,7 @@ describe("AI gloss official clip matching", () => {
   it("excludes unverified prototypes from the model's clip catalog", () => {
     expect(officialGlossCatalog()).toContain("HELLO");
     expect(officialGlossCatalog()).not.toContain("NEED");
-    expect(officialGlossCatalog()).not.toContain("YOU");
+    expect(officialGlossCatalog()).toContain("YOU");
   });
   it("matches the thank-you concept to its official clip", () => {
     expect(matchGloss(["THANK-YOU"])[0]?.video).toBe("wK8amEJAK1Y");

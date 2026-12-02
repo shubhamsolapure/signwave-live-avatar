@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVED_SIGNS, translate } from "./isl";
+import { APPROVED_SIGNS, splitIntoDisplayLetters, translate } from "./isl";
 
 describe("translate", () => {
   it("returns no frames for empty or punctuation-only input", () => {
@@ -34,7 +34,20 @@ describe("translate", () => {
     expect(translate("  Hello,   world! ").map((step) => step.source)).toEqual(["hello", "world"]);
   });
 
-  it("does not expose a provisional You mapping that reuses the Your clip", () => {
-    expect(APPROVED_SIGNS.you).toBeUndefined();
+  it("splits unsupported words into visible script letters", () => {
+    expect(splitIntoDisplayLetters("UNMAPPED")).toEqual(["U", "N", "M", "A", "P", "P", "E", "D"]);
+    expect(splitIntoDisplayLetters("नमस्ते")).toEqual(["न", "म", "स्ते"]);
+    expect(splitIntoDisplayLetters("क्षमा")).toEqual(["क्ष", "मा"]);
+  });
+
+  it("preserves unsupported Devanagari words instead of silently dropping them", () => {
+    const steps = translate("अपरिचित");
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ kind: "spell", source: "अपरिचित" });
+  });
+
+  it("keeps distinct official clips for You and Your", () => {
+    expect(APPROVED_SIGNS.you?.video).toBe("B1zs0uEb9aI");
+    expect(APPROVED_SIGNS.your?.video).not.toBe(APPROVED_SIGNS.you?.video);
   });
 });
