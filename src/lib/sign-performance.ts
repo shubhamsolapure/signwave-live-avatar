@@ -39,10 +39,8 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
     const retract = createSigningPose(); blendPose(end, NEUTRAL, pause > 0 || final ? 1 : 0.22, retract);
     const prep = supported ? token.word ? 0.32 : 0.18 : 0.22;
     const duration = prep + animation.duration + 0.22 + pause;
-    const label = (token.sourceWord ?? token.word ?? '').toLowerCase();
-    const isWhQuestion = ['what', 'where', 'who', 'why', 'how'].includes(label);
-    const nonManual = /\?/.test(token.punctuation ?? '') || isWhQuestion ? 'question' : ['no', 'not'].includes(label) ? 'negation' : label === 'yes' ? 'yes' : 'none';
-    items.push({ token, supported, nonManual, animation, from, end, retract, start, duration, prep, pause });
+    // Do not infer linguistic head movements from a word label without reviewed cue data.
+    items.push({ token, supported, nonManual: 'none', animation, from, end, retract, start, duration, prep, pause });
     from = retract; start += duration;
   });
   return { items, duration: start };

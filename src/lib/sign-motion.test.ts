@@ -63,22 +63,20 @@ describe('experimental signing math', () => {
     const invalid = { ...reviewed, keyframes: reviewed.keyframes.map((frame, index) => index === 1 ? { ...frame, t: -1 } : frame) };
     expect(isReviewedAnimation(invalid)).toBe(false);
   });
-  it('plays prototype word motions while marking them unreviewed and keeping unreviewed letters neutral', () => {
+  it('blocks unreviewed words and letters when experimental opt-in is not set', () => {
     const q = buildPerformance([{ word: 'Hello' }, { word: null, letter: 'A', sourceWord: 'unknown' }]);
     expect(q.items).toHaveLength(2);
-    expect(q.items[0].animation.status).toBe('prototype');
-    expect(q.items[0].supported).toBe(false);
-    const wordOut = createSigningPose();
-    sampleKeyframes(q.items[0].animation, 0.5, wordOut);
-    expect(wordOut.right.wrist).not.toEqual(NEUTRAL.right.wrist);
-
-    expect(q.items[1].supported).toBe(false);
-    const letterOut = createSigningPose();
-    for (const time of [0, 0.2, 0.5, 1]) {
-      sampleKeyframes(q.items[1].animation, time, letterOut);
-      expect(letterOut.right.wrist).toEqual(NEUTRAL.right.wrist);
-      expect(letterOut.left.wrist).toEqual(NEUTRAL.left.wrist);
-      expect(letterOut.right.handshape).toEqual(NEUTRAL.right.handshape);
+    for (const item of q.items) {
+      expect(item.animation.status).toBe('prototype');
+      expect(item.supported).toBe(false);
+      const out = createSigningPose();
+      for (const time of [0, 0.2, 0.5, 1]) {
+        sampleKeyframes(item.animation, time, out);
+        expect(out.right.wrist).toEqual(NEUTRAL.right.wrist);
+        expect(out.left.wrist).toEqual(NEUTRAL.left.wrist);
+        expect(out.right.handshape).toEqual(NEUTRAL.right.handshape);
+      }
+      expect(item.nonManual).toBe('none');
     }
   });
   it('plays prototype word and letter motions only with explicit experimental opt-in', () => {
