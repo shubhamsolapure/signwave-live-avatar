@@ -4,7 +4,7 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import model from '@/assets/signer_man.glb.asset.json';
-import { createIKResult, safeWrist, sampleHeadTurnDemo, solveTwoBoneIK, type HeadTurnDirection, type Vec3 } from '@/lib/sign-motion';
+import { clamp, createIKResult, safeWrist, sampleHeadTurnDemo, solveTwoBoneIK, type HeadTurnDirection, type Vec3 } from '@/lib/sign-motion';
 import { inspectSignerRig, isConnectedRigChain, normalizeRigBoneName, type SignerRigReport } from '@/lib/sign-rig';
 import { NEUTRAL, type SigningPose } from '@/lib/sign-animations';
 import type { Performance, PlayerState } from '@/lib/sign-performance';
