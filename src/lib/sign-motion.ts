@@ -6,11 +6,14 @@ export function minimumJerk(t: number): number {
   const x = clamp(t, 0, 1);
   return x * x * x * (10 + x * (-15 + 6 * x));
 }
-/** A voluntary, non-linguistic demo: turn the head, hold briefly, then return to center. */
-export function sampleHeadTurnDemo(direction: HeadTurnDirection, elapsed: number): number {
-  if (!Number.isFinite(elapsed) || elapsed <= 0 || elapsed >= 0.96) return 0;
+/** A voluntary, non-linguistic head turn; startYaw keeps interrupted demos continuous. */
+export function sampleHeadTurnDemo(direction: HeadTurnDirection, elapsed: number, startYaw = 0): number {
+  if (!Number.isFinite(elapsed)) return 0;
+  const origin = Number.isFinite(startYaw) ? startYaw : 0;
+  if (elapsed <= 0) return origin;
+  if (elapsed >= 0.96) return 0;
   const target = direction === 'left' ? 0.32 : -0.32;
-  if (elapsed < 0.22) return target * minimumJerk(elapsed / 0.22);
+  if (elapsed < 0.22) return origin + (target - origin) * minimumJerk(elapsed / 0.22);
   if (elapsed <= 0.62) return target;
   return target * (1 - minimumJerk((elapsed - 0.62) / 0.34));
 }

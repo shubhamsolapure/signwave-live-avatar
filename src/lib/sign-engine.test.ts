@@ -68,7 +68,7 @@ describe('review gate and continuous playback', () => {
     expect(isReviewedAnimation({ ...motion, duration: 2 })).toBe(false);
     expect(isReviewedAnimation({ ...motion, keyframes: motion.keyframes.map((f) => ({ ...f, t: f.t + 0.1 })) })).toBe(false);
   });
-  it('never uses a word prototype, unknown-word shape, or unreviewed alphabet gesture', () => {
+  it('never uses a word prototype, unknown-word shape, or unreviewed alphabet gesture, even with experimental opt-in', () => {
     const queue = buildPerformance([{ word: 'Hello' }, { word: 'zzqx' }, { word: null, letter: 'A' }, { word: null, textOnly: true, sourceWord: 'अपरिचित' }]);
     const out = createSigningPose();
     for (const item of queue.items) {
@@ -77,6 +77,12 @@ describe('review gate and continuous playback', () => {
         samplePerformance(item, t, out); expect(out).toEqual(NEUTRAL);
       }
     }
+  });
+  it('does not let experimental opt-in play prototype motions', () => {
+    const queue = buildPerformance([{ word: 'Hello', experimental: true }, { word: null, letter: 'A', experimental: true }]);
+    expect(queue.items).toHaveLength(2);
+    expect(queue.items.every((item) => !item.supported)).toBe(true);
+    expect(queue.items.every((item) => item.animation.status === 'prototype')).toBe(true);
   });
   it('plays only the reviewed fixture and does not infer head grammar', () => {
     const queue = buildPerformance([{ word: TEST_KEY, sourceWord: 'no', punctuation: '?' }]);

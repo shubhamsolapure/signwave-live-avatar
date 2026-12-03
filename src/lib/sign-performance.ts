@@ -27,10 +27,8 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
           ? letterAnimation(token.letter)
           : undefined;
     // Official clip availability never promotes a procedural motion to reviewed.
-    // Experimental mode may explicitly play prototype motion, but it remains unverified.
-    const playable = !token.textOnly && candidate && (
-      isReviewedAnimation(candidate) || (token.experimental === true && candidate.status === 'prototype')
-    ) ? candidate : undefined;
+    // Only reviewed motions with valid provenance may animate; experimental opt-in never bypasses this gate.
+    const playable = !token.textOnly && candidate && isReviewedAnimation(candidate) ? candidate : undefined;
     const supported = Boolean(playable);
     const animation = playable ?? TEXT_ONLY_ANIMATION;
     const end = createSigningPose(); sampleKeyframes(animation, animation.duration, end);

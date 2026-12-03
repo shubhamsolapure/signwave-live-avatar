@@ -15,6 +15,14 @@ describe('experimental signing math', () => {
     expect(sampleHeadTurnDemo('right', 0.96)).toBe(0);
     expect(sampleHeadTurnDemo('right', Number.NaN)).toBe(0);
   });
+  it('starts an interrupted head-turn demo from its current angle without a snap', () => {
+    const currentYaw = sampleHeadTurnDemo('left', 0.11);
+    expect(currentYaw).toBeGreaterThan(0);
+    expect(sampleHeadTurnDemo('right', 0, currentYaw)).toBeCloseTo(currentYaw);
+    expect(sampleHeadTurnDemo('right', 0.0001, currentYaw)).toBeCloseTo(currentYaw, 3);
+    expect(sampleHeadTurnDemo('right', 0.22, currentYaw)).toBeCloseTo(-0.32);
+    expect(sampleHeadTurnDemo('right', 0.96, currentYaw)).toBe(0);
+  });
   it('minimum jerk has bounded endpoints and midpoint', () => { expect(minimumJerk(-1)).toBe(0); expect(minimumJerk(1)).toBe(1); expect(minimumJerk(0.5)).toBe(0.5); expect(minimumJerk(2)).toBe(1); });
   it('blends into reusable vectors', () => { const out: [number,number,number] = [0,0,0]; blendVector([0,0,0],[2,4,6],0.5,out); expect(out).toEqual([1,2,3]); });
   it('solves a reachable target with exact limb lengths', () => { const out=createIKResult(); solveTwoBoneIK([0,0,0],[0.3,0,0.3],[0,-1,0],0.3,0.3,out); expect(Math.hypot(...out.elbow)).toBeCloseTo(0.3); expect(Math.hypot(out.wrist[0]-out.elbow[0],out.wrist[1]-out.elbow[1],out.wrist[2]-out.elbow[2])).toBeCloseTo(0.3); expect(out.wrist[0]).toBeCloseTo(0.3); expect(out.reachable).toBe(true); });
@@ -79,17 +87,17 @@ describe('experimental signing math', () => {
       expect(item.nonManual).toBe('none');
     }
   });
-  it('plays prototype word and letter motions only with explicit experimental opt-in', () => {
+  it('keeps prototype word and letter motions neutral even with explicit experimental opt-in', () => {
     const q = buildPerformance([
       { word: 'Hello', experimental: true },
       { word: null, letter: 'A', sourceWord: 'unknown', experimental: true },
     ]);
     expect(q.items).toHaveLength(2);
-    expect(q.items.every((item) => item.supported)).toBe(true);
+    expect(q.items.every((item) => !item.supported)).toBe(true);
     expect(q.items[0]?.animation.status).toBe('prototype');
-    expect(q.items[0]?.animation.keyframes[0]?.right.wrist).toEqual(SIGN_ANIMATIONS.Hello.keyframes[0]?.right.wrist);
+    expect(q.items[0]?.animation.keyframes[0]?.right.wrist).toEqual(NEUTRAL.right.wrist);
     expect(q.items[1]?.animation.status).toBe('prototype');
-    expect(q.items[1]?.animation.keyframes[0]?.right.handshape).toEqual(letterAnimation('A').keyframes[0]?.right.handshape);
+    expect(q.items[1]?.animation.keyframes[0]?.right.handshape).toEqual(NEUTRAL.right.handshape);
   });
   it('keeps explicitly text-only tokens in a neutral avatar hold', () => {
     const q = buildPerformance([{ word: null, textOnly: true, sourceWord: 'अपरिचित' }]);

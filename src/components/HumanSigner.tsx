@@ -65,7 +65,7 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
   const completeRig = useRef(false);
   const tmp = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), e1: new THREE.Vector3(), e2: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion(), world: new THREE.Quaternion(), parent: new THREE.Quaternion(), e: new THREE.Euler() }), []);
   const cosmetic = useRef(true);
-  const demoClock = useRef({ id: 0, elapsed: 0 });
+  const demoClock = useRef({ id: 0, elapsed: 0, direction: 'left' as HeadTurnDirection, fromYaw: 0 });
   useLayoutEffect(() => {
     cosmetic.current = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const css = getComputedStyle(document.documentElement);
@@ -252,17 +252,22 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     const phase = player.current.time;
     const activeDemoId = demoTurn?.id ?? 0;
     if (demoClock.current.id !== activeDemoId) {
+      const currentYaw = demoClock.current.id !== 0
+        ? sampleHeadTurnDemo(demoClock.current.direction, demoClock.current.elapsed, demoClock.current.fromYaw)
+        : 0;
       demoClock.current.id = activeDemoId;
       demoClock.current.elapsed = 0;
+      demoClock.current.direction = demoTurn?.direction ?? 'left';
+      demoClock.current.fromYaw = currentYaw;
     }
-    const demoYaw = demoTurn ? sampleHeadTurnDemo(demoTurn.direction, demoClock.current.elapsed) : 0;
+    const demoYaw = demoTurn ? sampleHeadTurnDemo(demoClock.current.direction, demoClock.current.elapsed, demoClock.current.fromYaw) : 0;
     if (demoTurn && demoClock.current.elapsed < 0.96) demoClock.current.elapsed += Math.max(0, Math.min(delta, 0.05));
     const envelope = Math.sin(Math.min(1, phase / Math.max(0.001, item?.duration ?? 1)) * Math.PI);
     const nod = grammar === 'yes' ? Math.sin(phase * 7) * 0.075 * envelope : grammar === 'question' ? -0.025 * envelope : 0;
     const shake = grammar === 'negation' ? Math.sin(phase * 7) * 0.085 * envelope : 0;
-    rotate(bones.current['spine'], Math.sin(t * 1.25) * 0.007, 0, 0);
-    rotate(bones.current['neck'], nod * 0.35, shake * 0.3 + demoYaw * 0.28, grammar === 'question' ? 0.025 * envelope : 0);
-    rotate(bones.current['head'], nod, shake + Math.sin(t * 0.45) * 0.01 + demoYaw * 0.72, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
+    rotate(bones.current['spine'], Math.sin(t * 1.25) * 0.007, demoYaw * 0.06, 0);
+    rotate(bones.current['neck'], nod * 0.35, shake * 0.3 + demoYaw * 0.3, grammar === 'question' ? 0.025 * envelope : 0);
+    rotate(bones.current['head'], nod, shake + Math.sin(t * 0.45) * 0.01 + demoYaw * 0.64, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
     root.updateWorldMatrix(true, true);
     for (let i = 0; i < arms.current.length; i++) {
       const rig = arms.current[i], visiblePose = completeRig.current ? pose : NEUTRAL;

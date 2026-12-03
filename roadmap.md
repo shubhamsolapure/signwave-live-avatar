@@ -17,3 +17,6 @@
 - [ ] Two-bone IK and continuous queue with synchronized controls
 - [ ] Subtle non-manual motion and upper-body framing
 - [ ] Pure-function tests and desktop/mobile playback verification
+
+## Reviewed avatar signs
+- [ ] Add text-matched 3D signs only from reviewed ISL motion recordings; keep unsupported words neutral until recordings exist
