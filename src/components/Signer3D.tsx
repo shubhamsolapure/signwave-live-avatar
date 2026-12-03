@@ -67,8 +67,17 @@ export default function Signer3D(props: AvatarProps) {
   const demoCounter = useRef(0);
   const wrapper = useRef<HTMLDivElement>(null);
   const [colors, setColors] = useState({ stage: '', floor: '', fill: '', warm: '' });
+  const [webglOk, setWebglOk] = useState(true);
   useEffect(() => {
     setClose(window.matchMedia('(max-width: 767px)').matches);
+    try {
+      const probe = document.createElement('canvas');
+      if (!probe.getContext('webgl2') && !probe.getContext('webgl')) {
+        setWebglOk(false);
+      }
+    } catch {
+      setWebglOk(false);
+    }
   }, []);
   useEffect(() => {
     if (!wrapper.current) return;
@@ -89,7 +98,12 @@ export default function Signer3D(props: AvatarProps) {
       <Button variant={close ? 'ghost' : 'secondary'} size="sm" aria-pressed={!close} onClick={() => setClose(false)} title="Full-body framing"><UserRound />Full body</Button>
       <Button variant={close ? 'secondary' : 'ghost'} size="sm" aria-pressed={close} onClick={() => setClose(true)} title="Upper-body framing"><Scan />Upper body</Button>
     </div>
-    {colors.stage && <Canvas shadows="basic" camera={{ position: [0, 0.9, 3.8], fov: 32 }} dpr={[1, 1.5]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}>
+    {!webglOk && (
+      <div className="grid h-full place-items-center p-6 text-center text-sm text-muted-foreground">
+        WebGL is unavailable in this browser. Switch to Official video reference to view ISL clips.
+      </div>
+    )}
+    {webglOk && colors.stage && <Canvas shadows="basic" camera={{ position: [0, 0.9, 3.8], fov: 32 }} dpr={[1, 1.5]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}>
       <CameraRig close={close} />
       <color attach="background" args={[colors.stage]} />
       <ambientLight intensity={0.7} />

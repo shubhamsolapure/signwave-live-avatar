@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Play,
   Pause,
+  Square,
   RotateCcw,
   Sparkles,
   ExternalLink,
@@ -907,6 +908,17 @@ function Index() {
                         title={playing ? "Pause" : "Play"}
                       >
                         {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                      </Button>
+
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="rounded-xl h-9 w-9"
+                        onClick={() => seek(0, false)}
+                        aria-label="Stop"
+                        title="Stop"
+                      >
+                        <Square className="h-4 w-4" />
                       </Button>
 
                       <Button
