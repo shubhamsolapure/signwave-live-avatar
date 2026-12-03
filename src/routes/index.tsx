@@ -658,7 +658,7 @@ function Index() {
     if (mode === "hybrid" && cur?.validatedAnimation) return "ISL animation reviewed and validated";
     if (mode === "hybrid" && cur?.video) return "Official reference video · confirm sign & context";
     if (mode === "avatar" && cur?.validatedAnimation) return "Reviewed 3D motion · source recorded";
-    if (mode === "avatar" && cur?.illustrativeAnimation) return "No reviewed 3D motion · not verified ISL · avatar neutral";
+    if (mode === "avatar" && cur?.illustrativeAnimation) return "Experimental 3D gesture · confirm with ISLRTC";
     if (mode === "avatar" && cur?.word && cur?.video) return "Video match · no reviewed 3D animation";
     if (mode === "avatar" && cur?.word) return "3D animation unavailable · use text fallback";
     if (mode === "avatar") return "On-screen letter fallback · avatar neutral";
