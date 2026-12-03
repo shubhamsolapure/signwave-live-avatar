@@ -63,7 +63,7 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
   const arms = useRef<ArmRig[]>([]);
   const ready = useRef(false);
   const completeRig = useRef(false);
-  const tmp = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(), world: new THREE.Quaternion(), parent: new THREE.Quaternion(), e: new THREE.Euler() }), []);
+  const tmp = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), e1: new THREE.Vector3(), e2: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion(), world: new THREE.Quaternion(), parent: new THREE.Quaternion(), e: new THREE.Euler() }), []);
   const cosmetic = useRef(true);
   const demoClock = useRef({ id: 0, elapsed: 0 });
   useLayoutEffect(() => {
@@ -184,12 +184,31 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
       if (!Number.isFinite(upper + lower) || upper < 0.0001 || lower < 0.0001) continue;
       const armBasis = { direction: tmp.b.clone().sub(tmp.a).normalize(), world: arm.getWorldQuaternion(new THREE.Quaternion()) };
       const forearmBasis = { direction: tmp.c.clone().sub(tmp.b).normalize(), world: forearm.getWorldQuaternion(new THREE.Quaternion()) };
+      const side = i === 0 ? -1 : 1;
+      const mid1 = bones.current[`${name}handmiddle1`]?.bone;
+      const idx1 = bones.current[`${name}handindex1`]?.bone;
+      const pnk1 = bones.current[`${name}handpinky1`]?.bone;
       wrist.getWorldQuaternion(tmp.world);
-      // Derive a stable upright basis from the actual wrist rest orientation.
-      tmp.d.set(0, 1, 0).applyQuaternion(tmp.world).normalize();
-      tmp.q.setFromUnitVectors(tmp.d, tmp.b.set(0, 1, 0)).multiply(tmp.world);
-      const upright = tmp.q.clone();
-      arms.current.push({ side: i === 0 ? -1 : 1, arm, forearm, hand: wrist, armBasis, forearmBasis, upper, lower, upright,
+      let upright: THREE.Quaternion;
+      if (mid1 && idx1 && pnk1) {
+        // ISO/IEC 19774-1 (HAnim) anatomical palm basis from radiocarpal (wrist) & MCP knuckles
+        mid1.getWorldPosition(tmp.a);
+        idx1.getWorldPosition(tmp.b);
+        pnk1.getWorldPosition(tmp.c);
+        wrist.getWorldPosition(tmp.e1);
+        tmp.d.copy(tmp.a).sub(tmp.e1).normalize();
+        tmp.e2.copy(tmp.b).sub(tmp.c).multiplyScalar(-side).normalize();
+        tmp.e1.crossVectors(tmp.e2, tmp.d).normalize();
+        tmp.e2.crossVectors(tmp.d, tmp.e1).normalize();
+        tmp.m.makeBasis(tmp.e2, tmp.d, tmp.e1);
+        const restBasis = tmp.q.setFromRotationMatrix(tmp.m);
+        upright = restBasis.clone().invert().multiply(tmp.world);
+      } else {
+        tmp.d.set(0, 1, 0).applyQuaternion(tmp.world).normalize();
+        tmp.q.setFromUnitVectors(tmp.d, tmp.b.set(0, 1, 0)).multiply(tmp.world);
+        upright = tmp.q.clone();
+      }
+      arms.current.push({ side, arm, forearm, hand: wrist, armBasis, forearmBasis, upper, lower, upright,
         fingers: FINGERS.map((finger) => {
           const chain = [1, 2, 3].map((joint) => bones.current[`${name}hand${finger.toLowerCase()}${joint}`]);
           return isConnectedRigChain([wrist, ...chain.map((joint) => joint?.bone)])
@@ -258,23 +277,27 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
       tmp.q.setFromEuler(tmp.e).multiply(rig.upright);
       rig.forearm.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent);
       rig.hand.quaternion.copy(tmp.q);
-      // Wolf3D / ReadyPlayerMe finger axes:
-      // +X = palmar flexion (curl inward), Z = abduction/spread (rig.side * spread)
+      // ISO/IEC 19774-1 (HAnim) hand joint mapping on Wolf3D / ReadyPlayerMe skeleton:
+      // MCP (1): +X palmar flexion [0..1.57], Z abduction [-0.35..0.35]
+      // PIP (2): +X 1-DOF hinge [0..1.85]
+      // DIP (3): +X 1-DOF hinge [0..1.35]
       for (let f = 0; f < 4; f++) {
         const finger = frame.handshape.fingers[f], joints = rig.fingers[f];
-        rotate(joints[0], finger.mcp, 0, rig.side * finger.spread);
-        rotate(joints[1], finger.pip, 0, 0);
-        rotate(joints[2], finger.dip, 0, 0);
+        const mcp = clamp(finger.mcp, 0, 1.57);
+        const pip = clamp(finger.pip, 0, 1.85);
+        const dip = clamp(finger.dip, 0, 1.35);
+        const spread = clamp(finger.spread, -0.35, 0.35);
+        rotate(joints[0], mcp, 0, rig.side * spread);
+        rotate(joints[1], pip, 0, 0);
+        rotate(joints[2], dip, 0, 0);
       }
       const thumb = frame.handshape.thumb;
-      rotate(
-        rig.thumb[0],
-        thumb.opposition * 0.68 + thumb.flexion * 0.22,
-        rig.side * thumb.opposition * 0.32,
-        -rig.side * thumb.opposition * 0.42,
-      );
-      rotate(rig.thumb[1], thumb.flexion * 0.42, 0, -rig.side * thumb.flexion * 0.62);
-      rotate(rig.thumb[2], thumb.flexion * 0.32, 0, -rig.side * thumb.flexion * 0.48);
+      const opp = clamp(thumb.opposition, 0, 1.1);
+      const flex = clamp(thumb.flexion, 0, 1.3);
+      // Thumb CMC (1), MCP (2), IP (3)
+      rotate(rig.thumb[0], opp * 0.68 + flex * 0.22, rig.side * opp * 0.32, -rig.side * opp * 0.42);
+      rotate(rig.thumb[1], flex * 0.42, 0, -rig.side * flex * 0.62);
+      rotate(rig.thumb[2], flex * 0.32, 0, -rig.side * flex * 0.48);
     }
     if (!ready.current) {
       ready.current = true;
