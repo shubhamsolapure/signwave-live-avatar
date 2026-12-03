@@ -227,7 +227,7 @@ function toFrames(steps: Step[]): Frame[] {
         : s.letters.map((l, i) => ({
             label: `Spell "${s.source}" · ${i + 1}/${s.letters.length}`,
             big: l,
-            how: `Illustrative prototype movement for letter ${l}; this is not verified ISL fingerspelling. Use the official alphabet video reference for accurate handshapes.`,
+            how: `Experimental prototype movement for letter ${l}; this is not verified ISL fingerspelling. Use the official alphabet video reference for accurate handshapes.`,
             verified: false,
             validatedAnimation: false,
             illustrativeAnimation: true,
@@ -246,7 +246,7 @@ function toAvatarFrames(message: string): Frame[] {
       // These frames already represent one letter; never re-expand their
       // descriptive label into unrelated characters.
       if (frame.textOnly) return [frame];
-      if (!frame.word && /^[A-Za-z0-9]$/.test(frame.big)) return [{ ...frame, how: `On-screen letter ${frame.big} only; no reviewed ISL fingerspelling motion is available. The avatar remains neutral. Use the official alphabet video reference for accurate handshapes.` }];
+      if (!frame.word && /^[A-Za-z0-9]$/.test(frame.big)) return [{ ...frame, how: `No reviewed ISL fingerspelling motion is available. Experimental mode may animate this prototype; it is not verified ISL. Use the official alphabet video reference for accurate handshapes.` }];
 
       const candidate = frame.sourceWord || frame.word || frame.label;
       const anim = getSignAnimation(candidate);
@@ -259,7 +259,7 @@ function toAvatarFrames(message: string): Frame[] {
           illustrativeAnimation: !reviewed,
           how: reviewed
             ? frame.how
-            : 'No reviewed 3D motion is available. The prototype is NOT validated ISL and is not motion-captured; the avatar remains neutral. Use the official video reference for accurate signing.',
+            : 'This is an experimental prototype, not validated ISL and not motion-captured. Experimental mode may play it; use the official video reference for accurate signing.',
         }];
       }
       const raw = candidate.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -283,7 +283,7 @@ function toAvatarFrames(message: string): Frame[] {
         sourceWord: frame.word || frame.label || "",
         big: letter,
         label: `Spell "${frame.word || frame.label}" · ${i + 1}/${letters.length}`,
-        how: `On-screen letter ${letter} only; no reviewed ISL fingerspelling motion is available. The avatar remains neutral. Use the official alphabet video reference for accurate handshapes.`,
+        how: `No reviewed ISL fingerspelling motion is available. Experimental mode may animate this prototype; it is not verified ISL. Use the official alphabet video reference for accurate handshapes.`,
         validatedAnimation: false,
         illustrativeAnimation: true,
       }));
@@ -581,7 +581,7 @@ function Index() {
     } else if (mode === "hybrid" && f.some((frame) => frame.video)) {
       setTranslationNotice("Available official reference clips play in sequence. Words without a mapped clip show their dictionary or letter fallback.");
     } else if (mode === "avatar") {
-      setTranslationNotice("Playing the 3D avatar sequence. Unreviewed signs remain neutral and are shown using the on-screen text or letter fallback.");
+      setTranslationNotice("Playing the experimental 3D sequence. Prototype gestures are not verified ISL; switch to Official video reference for source-backed signing.");
     }
   };
 
@@ -604,8 +604,8 @@ function Index() {
   const avatarSequence = useMemo<SequenceToken[]>(
     // Text-only fallback frames remain in sequence order as neutral holds,
     // so the caption index cannot drift from the avatar's playback index.
-    () => avatarFrames.map((f) => ({ word: f.word, letter: f.word || f.textOnly ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord, textOnly: f.textOnly })),
-    [avatarFrames],
+    () => avatarFrames.map((f) => ({ word: f.word, letter: f.word || f.textOnly ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord, textOnly: f.textOnly, experimental: mode === 'avatar' })),
+    [avatarFrames, mode],
   );
 
   const seek = (index: number, play = false) => {
@@ -658,7 +658,7 @@ function Index() {
     if (mode === "hybrid" && cur?.validatedAnimation) return "ISL animation reviewed and validated";
     if (mode === "hybrid" && cur?.video) return "Official reference video · confirm sign & context";
     if (mode === "avatar" && cur?.validatedAnimation) return "Reviewed 3D motion · source recorded";
-    if (mode === "avatar" && cur?.illustrativeAnimation) return "Experimental 3D gesture · confirm with ISLRTC";
+    if (mode === "avatar" && cur?.illustrativeAnimation) return "Experimental 3D gesture · not verified ISL";
     if (mode === "avatar" && cur?.word && cur?.video) return "Video match · no reviewed 3D animation";
     if (mode === "avatar" && cur?.word) return "3D animation unavailable · use text fallback";
     if (mode === "avatar") return "On-screen letter fallback · avatar neutral";

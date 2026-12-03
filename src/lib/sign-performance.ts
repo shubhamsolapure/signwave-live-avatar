@@ -1,6 +1,6 @@
 import { blendPose, createSigningPose, letterAnimation, NEUTRAL, sampleKeyframes, getSignAnimation, isReviewedAnimation, type SignAnimation, type SigningPose } from './sign-animations';
 
-export type SequenceToken = { word: string | null; letter?: string; punctuation?: string; sourceWord?: string; textOnly?: boolean };
+export type SequenceToken = { word: string | null; letter?: string; punctuation?: string; sourceWord?: string; textOnly?: boolean; experimental?: boolean };
 export type PerformanceItem = { token: SequenceToken; supported: boolean; nonManual: 'question' | 'negation' | 'yes' | 'none'; animation: SignAnimation; from: SigningPose; end: SigningPose; retract: SigningPose; start: number; duration: number; prep: number; pause: number };
 export type Performance = { items: PerformanceItem[]; duration: number };
 // A preserved non-Latin word gets a neutral hold, never a fabricated gesture.
@@ -27,14 +27,17 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
           ? letterAnimation(token.letter)
           : undefined;
     // Official clip availability never promotes a procedural motion to reviewed.
-    const supported = !token.textOnly && isReviewedAnimation(candidate);
-    const hasWordMotion = !token.textOnly && Boolean(token.word && candidate && candidate.keyframes.length > 0);
-    const animation = supported || hasWordMotion ? (candidate as SignAnimation) : TEXT_ONLY_ANIMATION;
+    // Experimental mode may explicitly play prototype motion, but it remains unverified.
+    const playable = !token.textOnly && candidate && (
+      isReviewedAnimation(candidate) || (token.experimental === true && candidate.status === 'prototype')
+    ) ? candidate : undefined;
+    const supported = Boolean(playable);
+    const animation = playable ?? TEXT_ONLY_ANIMATION;
     const end = createSigningPose(); sampleKeyframes(animation, animation.duration, end);
     const pause = punctuationPause(token.punctuation);
     const final = index === tokens.length - 1;
     const retract = createSigningPose(); blendPose(end, NEUTRAL, pause > 0 || final ? 1 : 0.22, retract);
-    const prep = supported || hasWordMotion ? token.word ? 0.32 : 0.18 : 0.22;
+    const prep = supported ? token.word ? 0.32 : 0.18 : 0.22;
     const duration = prep + animation.duration + 0.22 + pause;
     const label = (token.sourceWord ?? token.word ?? '').toLowerCase();
     const isWhQuestion = ['what', 'where', 'who', 'why', 'how'].includes(label);
@@ -45,7 +48,7 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
   return { items, duration: start };
 }
 export function samplePerformance(item: PerformanceItem, time: number, out: SigningPose): void {
-  if (item.token.textOnly || (!item.supported && !item.token.word)) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }
+  if (!item.supported) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }
   if (time >= item.duration) { blendPose(item.retract, item.retract, 0, out); return; }
   const first = item.animation.keyframes[0];
   if (!first) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }
