@@ -79,6 +79,18 @@ describe('experimental signing math', () => {
       expect(item.nonManual).toBe('none');
     }
   });
+  it('plays prototype word and letter motions only with explicit experimental opt-in', () => {
+    const q = buildPerformance([
+      { word: 'Hello', experimental: true },
+      { word: null, letter: 'A', sourceWord: 'unknown', experimental: true },
+    ]);
+    expect(q.items).toHaveLength(2);
+    expect(q.items.every((item) => item.supported)).toBe(true);
+    expect(q.items[0]?.animation.status).toBe('prototype');
+    expect(q.items[0]?.animation.keyframes[0]?.right.wrist).toEqual(SIGN_ANIMATIONS.Hello.keyframes[0]?.right.wrist);
+    expect(q.items[1]?.animation.status).toBe('prototype');
+    expect(q.items[1]?.animation.keyframes[0]?.right.handshape).toEqual(letterAnimation('A').keyframes[0]?.right.handshape);
+  });
   it('keeps explicitly text-only tokens in a neutral avatar hold', () => {
     const q = buildPerformance([{ word: null, textOnly: true, sourceWord: 'अपरिचित' }]);
     const player = createPlayer(), out = createSigningPose();
