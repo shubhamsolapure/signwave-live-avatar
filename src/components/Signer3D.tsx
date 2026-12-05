@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, ArrowRight, Scan, UserRound } from 'lucide-react';
-import HumanSigner from './ResearchHumanSigner';
+import HumanSigner from './HumanSigner';
 import { blendPose, createSigningPose, NEUTRAL } from '@/lib/sign-animations';
 import { advancePlayer, buildPerformance, createPlayer, type PlayerEvents, type SequenceToken } from '@/lib/sign-performance';
 import type { HeadTurnDirection } from '@/lib/sign-motion';
