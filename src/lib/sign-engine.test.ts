@@ -89,6 +89,11 @@ describe('review gate and continuous playback', () => {
     expect(queue.items[1]?.supported).toBe(true);
     expect(queue.items[0]?.animation.status).toBe('prototype');
     expect(queue.items[1]?.animation.status).toBe('prototype');
+    const movingPose = createSigningPose();
+    const first = queue.items[0];
+    if (!first) throw new Error('Missing opted-in prototype');
+    samplePerformance(first, first.prep + first.animation.duration * 0.5, movingPose);
+    expect(movingPose).not.toEqual(NEUTRAL);
     expect(queue.items[2]?.supported).toBe(false);
     expect(queue.items[2]?.animation).not.toBe(queue.items[0]?.animation);
   });
