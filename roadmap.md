@@ -19,4 +19,4 @@
 - [ ] Pure-function tests and desktop/mobile playback verification
 
 ## Reviewed avatar signs
-- [ ] Add text-matched 3D signs only from reviewed ISL motion recordings; keep unsupported words neutral until recordings exist
+- [ ] Add text-matched 3D signs only from reviewed ISL motion recordings; “how are you” remains neutral until reviewed motion data is supplied

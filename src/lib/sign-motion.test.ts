@@ -87,10 +87,10 @@ describe('experimental signing math', () => {
       expect(item.nonManual).toBe('none');
     }
   });
-  it('keeps prototype word and letter motions neutral even with explicit experimental opt-in', () => {
+  it('keeps prototype word and letter motions neutral', () => {
     const q = buildPerformance([
-      { word: 'Hello', experimental: true },
-      { word: null, letter: 'A', sourceWord: 'unknown', experimental: true },
+      { word: 'Hello' },
+      { word: null, letter: 'A', sourceWord: 'unknown' },
     ]);
     expect(q.items).toHaveLength(2);
     expect(q.items.every((item) => !item.supported)).toBe(true);

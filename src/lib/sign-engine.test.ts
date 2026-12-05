@@ -78,24 +78,33 @@ describe('review gate and continuous playback', () => {
       }
     }
   });
-  it('plays valid prototype motions only with explicit experimental opt-in', () => {
+  it('ignores legacy experimental opt-in for prototype words and letters', () => {
     const queue = buildPerformance([
-      { word: 'Hello', experimental: true },
-      { word: null, letter: 'A', experimental: true },
-      { word: null, textOnly: true, sourceWord: 'unknown', experimental: true },
+      Object.assign({ word: 'Hello' }, { experimental: true }),
+      Object.assign({ word: null, letter: 'A' }, { experimental: true }),
+      Object.assign({ word: null, textOnly: true, sourceWord: 'unknown' }, { experimental: true }),
     ]);
     expect(queue.items).toHaveLength(3);
-    expect(queue.items[0]?.supported).toBe(true);
-    expect(queue.items[1]?.supported).toBe(true);
-    expect(queue.items[0]?.animation.status).toBe('prototype');
-    expect(queue.items[1]?.animation.status).toBe('prototype');
-    const movingPose = createSigningPose();
-    const first = queue.items[0];
-    if (!first) throw new Error('Missing opted-in prototype');
-    samplePerformance(first, first.prep + first.animation.duration * 0.5, movingPose);
-    expect(movingPose).not.toEqual(NEUTRAL);
-    expect(queue.items[2]?.supported).toBe(false);
-    expect(queue.items[2]?.animation).not.toBe(queue.items[0]?.animation);
+    expect(queue.items.every((item) => !item.supported)).toBe(true);
+    const out = createSigningPose();
+    for (const item of queue.items) {
+      expect(item.animation.status).toBe('prototype');
+      samplePerformance(item, item.prep + item.animation.duration * 0.5, out);
+      expect(out).toEqual(NEUTRAL);
+    }
+  });
+  it('keeps “how are you” neutral until each 3D motion is reviewed and sourced', () => {
+    const queue = buildPerformance([
+      { word: 'How' },
+      { word: 'Are' },
+      { word: 'You', punctuation: '?' },
+    ]);
+    expect(queue.items.map((item) => item.supported)).toEqual([false, false, false]);
+    const out = createSigningPose();
+    for (const item of queue.items) {
+      samplePerformance(item, item.prep + item.animation.duration * 0.5, out);
+      expect(out).toEqual(NEUTRAL);
+    }
   });
   it('keeps prototype motions neutral when experimental mode is not selected', () => {
     const queue = buildPerformance([{ word: 'Hello' }, { word: null, letter: 'A' }]);
