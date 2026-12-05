@@ -422,16 +422,9 @@ export const WORD_ANIMATION_SYNONYMS: Record<string, string> = {
   "kripya": "Please", "maaf": "Sorry",
 };
 
-/** A gesture is playable only after explicit review and provenance are recorded. */
-export function isReviewedAnimation(animation: SignAnimation | undefined): animation is SignAnimation {
-  if (!animation || animation.status !== "reviewed" || !animation.source?.trim()) return false;
-  // A source must identify an actual reference, not an arbitrary review label.
-  const source = animation.source.trim();
-  if (!/^[A-Za-z0-9_-]{11}$/.test(source)) {
-    try { const url = new URL(source); if (url.protocol !== 'https:' || !url.hostname || url.hostname.endsWith('.invalid')) return false; }
-    catch { return false; }
-  }
-  if (!Number.isFinite(animation.duration) || animation.duration <= 0 || animation.keyframes.length < 2) return false;
+/** Validate animation timing and numeric pose data before it reaches the frame loop. */
+export function isValidAnimationData(animation: SignAnimation | undefined): animation is SignAnimation {
+  if (!animation || !Number.isFinite(animation.duration) || animation.duration <= 0 || animation.keyframes.length < 2) return false;
   if (animation.keyframes[0]?.t !== 0 || animation.keyframes.at(-1)?.t !== animation.duration) return false;
   let previous = -Infinity;
   for (const frame of animation.keyframes) {
@@ -447,6 +440,17 @@ export function isReviewedAnimation(animation: SignAnimation | undefined): anima
     if (!values.every(Number.isFinite)) return false;
   }
   return previous <= animation.duration;
+}
+
+/** Reviewed motions additionally require a real reference/provenance record. */
+export function isReviewedAnimation(animation: SignAnimation | undefined): animation is SignAnimation {
+  if (!animation || animation.status !== "reviewed" || !animation.source?.trim()) return false;
+  const source = animation.source.trim();
+  if (!/^[A-Za-z0-9_-]{11}$/.test(source)) {
+    try { const url = new URL(source); if (url.protocol !== 'https:' || !url.hostname || url.hostname.endsWith('.invalid')) return false; }
+    catch { return false; }
+  }
+  return isValidAnimationData(animation);
 }
 
 export function getSignAnimation(word: string | null | undefined): SignAnimation | undefined {
