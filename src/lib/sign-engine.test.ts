@@ -78,11 +78,28 @@ describe('review gate and continuous playback', () => {
       }
     }
   });
-  it('does not let experimental opt-in play prototype motions', () => {
-    const queue = buildPerformance([{ word: 'Hello', experimental: true }, { word: null, letter: 'A', experimental: true }]);
-    expect(queue.items).toHaveLength(2);
+  it('plays valid prototype motions only with explicit experimental opt-in', () => {
+    const queue = buildPerformance([
+      { word: 'Hello', experimental: true },
+      { word: null, letter: 'A', experimental: true },
+      { word: null, textOnly: true, sourceWord: 'unknown', experimental: true },
+    ]);
+    expect(queue.items).toHaveLength(3);
+    expect(queue.items[0]?.supported).toBe(true);
+    expect(queue.items[1]?.supported).toBe(true);
+    expect(queue.items[0]?.animation.status).toBe('prototype');
+    expect(queue.items[1]?.animation.status).toBe('prototype');
+    const movingPose = createSigningPose();
+    const first = queue.items[0];
+    if (!first) throw new Error('Missing opted-in prototype');
+    samplePerformance(first, first.prep + first.animation.duration * 0.5, movingPose);
+    expect(movingPose).not.toEqual(NEUTRAL);
+    expect(queue.items[2]?.supported).toBe(false);
+    expect(queue.items[2]?.animation).not.toBe(queue.items[0]?.animation);
+  });
+  it('keeps prototype motions neutral when experimental mode is not selected', () => {
+    const queue = buildPerformance([{ word: 'Hello' }, { word: null, letter: 'A' }]);
     expect(queue.items.every((item) => !item.supported)).toBe(true);
-    expect(queue.items.every((item) => item.animation.status === 'prototype')).toBe(true);
   });
   it('plays only the reviewed fixture and does not infer head grammar', () => {
     const queue = buildPerformance([{ word: TEST_KEY, sourceWord: 'no', punctuation: '?' }]);
