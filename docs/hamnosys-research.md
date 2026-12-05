@@ -1,35 +1,34 @@
-# HamNoSys research prototype
+# HamNoSys + SiGML integration and existing-avatar improvements
 
-## Scope
-This branch introduces an isolated, opt-in research experiment. It does not claim complete HamNoSys or SiGML conformance and does not create verified ISL lexical entries.
+## Goal
+Improve the existing SignWave 3D signer without replacing its GLB, rig, appearance, clothing, proportions, camera, website layout, translation flow, or official-video mode.
 
-The XML accepted by `parseResearchSignXml` is a deliberately small, allowlisted internal research interchange format. It is NOT a general SiGML parser. The three fixtures are synthetic motion examples, not ISL words or signs.
+## What this change does
+- Keeps `signer_man.glb` and the existing `HumanSigner` component.
+- Smooths upper-arm and forearm IK rotations using frame-rate-independent quaternion interpolation.
+- Retains the existing wrist, finger, and thumb easing and existing authored pose targets.
+- Does not change the performance clock, sign timing, dictionary, translation routing, or official video player.
 
-## Current supported fields
-- one hand (right or left)
-- existing generic anatomical handshape presets
-- body-relative location: neutral, chest, chin, forehead, left, right
-- movement: hold, tap, forward, circle
-- one or two repetitions
+## HamNoSys and SiGML roles
+HamNoSys is a notation system for describing sign parameters. SiGML is an XML-based, machine-readable representation based on HamNoSys that can be consumed by compatible signing-avatar systems. A genuine pipeline needs a standards-aware HamNoSys-to-SiGML conversion stage, followed by a SiGML-to-rig adapter for this project's skeleton.
 
-Unknown elements, attributes, handshapes, locations and movements are rejected. XML input is size-limited and parsed as XML; it is never executed or inserted as HTML.
+## Current prototype limitations
+The current `parseResearchSignXml` accepts a small, allowlisted internal research XML format. It is **not** a standards-compliant HamNoSys parser, a SiGML parser, or a HamNoSys-to-SiGML converter. Its fixtures are synthetic motion tests, not verified ISL signs. They must not be treated as dictionary entries or presented as accurate ISL.
 
-## Avatar
-`ResearchHumanSigner` is a self-contained procedural Three.js/R3F research avatar. It replaces the prior GLB signer only in the research branch. It is a prototype rig, not production-quality sign-language biomechanics. Finger joints and wrist articulation are simplified; arm paths are currently direct visual segments and need anatomical IK refinement.
+## Safe integration plan
+1. Select and pin a maintained, standards-aware HamNoSys-to-SiGML converter; verify its license, runtime compatibility, and test corpus before adding it.
+2. Validate SiGML against the supported schema/DTD and reject unsupported constructs rather than silently approximating them.
+3. Convert supported SiGML manual features into the existing `SigningPose` and timed keyframe representation; preserve both-hand coordination and movement timing.
+4. Map those keyframes through the existing `HumanSigner` rig and IK. Do not introduce a second avatar or a parallel rendering pipeline.
+5. Add ISL lexical data only when an ISL-qualified reviewer has validated the gloss, regional variant, notation, timing, source, and usage rights.
+6. Keep unsupported or unreviewed words on the existing text/letter or official-video fallback.
 
-## Validation and provenance
-All fixtures are marked experimental and state that they are not validated ISL. Do not add real ISL lexical entries until an ISL expert has checked the transcription, gloss, regional variant, handedness, location, movement, timing and source permission. Keep experimental definitions separate from approved signs and reviewed animations.
+## Validation still required
+- Run unit tests, lint, and production build.
+- Test arm/elbow transitions, wrists, all finger joints, thumb opposition, and both hands on the original GLB.
+- Verify playback, pause, seek, speed, and sequence completion.
+- Verify desktop/mobile framing and WebGL fallback.
+- Verify official video mode and existing website navigation remain unchanged.
+- Compare any future ISL signs with expert-reviewed reference material and Deaf-community feedback.
 
-## Next research steps
-1. Compare the internal representation with the official HamNoSys specification and a standards-compliant SiGML producer/consumer.
-2. Implement a standards-based parser/serializer only after selecting and testing a maintained implementation.
-3. Obtain expert-reviewed ISL data with explicit provenance and usage rights.
-4. Add two-hand coordination, finger joint curves, palm orientation, non-manual cues and full-body timing.
-5. Conduct deaf-community usability and linguistic validation.
-
-## Manual QA
-- Load the avatar on desktop and mobile; verify both hands remain visible.
-- Check existing avatar playback controls and the official video-reference mode.
-- Try all three synthetic fixtures and unsupported tokens.
-- Confirm no experimental fixture appears in approved dictionary or official video matches.
-- Test WebGL-disabled fallback and reduced-motion preferences.
+No production claim of complete HamNoSys/SiGML support or verified ISL accuracy should be made until these steps pass.
