@@ -1,0 +1,5 @@
+export const HAMNOSYS_RESEARCH_FIXTURES = [
+  { id: "synthetic-open-hold", label: "Synthetic open-hand hold", xml: '<research-sign id="synthetic-open-hold" label="Synthetic open-hand hold" provenance="Synthetic test fixture only; not an ISL lexical item."><hand side="right" handshape="flat" location="chest" movement="hold" repetitions="1"/></research-sign>' },
+  { id: "synthetic-point-forward", label: "Synthetic pointing movement", xml: '<research-sign id="synthetic-point-forward" label="Synthetic pointing movement" provenance="Synthetic test fixture only; not an ISL lexical item."><hand side="right" handshape="indexPoint" location="neutral" movement="forward" repetitions="1"/></research-sign>' },
+  { id: "synthetic-double-tap", label: "Synthetic repeated tap", xml: '<research-sign id="synthetic-double-tap" label="Synthetic repeated tap" provenance="Synthetic test fixture only; not an ISL lexical item."><hand side="right" handshape="threeFingerW" location="chin" movement="tap" repetitions="2"/></research-sign>' },
+] as const;
