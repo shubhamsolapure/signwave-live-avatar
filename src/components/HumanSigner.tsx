@@ -238,7 +238,7 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     if (blend >= 1) rig.bone.quaternion.copy(tmp.q);
     else rig.bone.quaternion.slerp(tmp.q, clamp(blend, 0, 1));
   }
-  function aim(bone: THREE.Bone, basis: AimBasis, target: Vec3): void {
+  function aim(bone: THREE.Bone, basis: AimBasis, target: Vec3, blend: number): void {
     bone.getWorldPosition(tmp.a);
     tmp.c.set(target[0], target[1], target[2]).sub(tmp.a);
     if (tmp.c.lengthSq() < 1e-12) return;
@@ -246,11 +246,14 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     // Solve from the cached bind basis, not last frame's axis: no accumulated roll/drift.
     tmp.q.setFromUnitVectors(basis.direction, tmp.c).multiply(basis.world);
     if (bone.parent) { bone.parent.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent); }
-    bone.quaternion.copy(tmp.q); bone.updateWorldMatrix(false, true);
+    bone.quaternion.slerp(tmp.q, clamp(blend, 0, 1)); bone.updateWorldMatrix(false, true);
   }
   useFrame(({ gl }, delta) => {
-    // A 42 ms time-constant eases wrist and finger joints without changing sign targets.
-    const handBlend = 1 - Math.exp(-Math.max(0, Math.min(delta, 0.05)) * 24);
+    // Frame-rate-independent easing smooths arm and hand transitions without changing
+    // the original GLB, body proportions, clothing, materials, or authored sign targets.
+    const frameDelta = Math.max(0, Math.min(delta, 0.05));
+    const armBlend = 1 - Math.exp(-frameDelta * 18);
+    const handBlend = 1 - Math.exp(-frameDelta * 24);
     // Cosmetic motion shares the performance clock, so Pause freezes the entire pose.
     const t = cosmetic.current ? player.current.elapsed : 0;
     const item = queue.items[player.current.index];
@@ -283,7 +286,8 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
       safeWrist(frame.wrist, rig.target);
       rig.pole[0] = rig.side * 0.65; rig.pole[1] = 1.0; rig.pole[2] = 0.24;
       solveTwoBoneIK(rig.shoulder, rig.target, rig.pole, rig.upper, rig.lower, rig.ik);
-      aim(rig.arm, rig.armBasis, rig.ik.elbow); aim(rig.forearm, rig.forearmBasis, rig.ik.wrist);
+      aim(rig.arm, rig.armBasis, rig.ik.elbow, armBlend);
+      aim(rig.forearm, rig.forearmBasis, rig.ik.wrist, armBlend);
       tmp.e.set(frame.palm[0], frame.palm[1], frame.palm[2]);
       tmp.q.setFromEuler(tmp.e).multiply(rig.upright);
       rig.forearm.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent);
