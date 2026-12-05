@@ -4,10 +4,13 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, ArrowRight, Scan, UserRound } from 'lucide-react';
-import HumanSigner from './HumanSigner';
+import HumanSigner from './ResearchHumanSigner';
 import { blendPose, createSigningPose, NEUTRAL } from '@/lib/sign-animations';
 import { advancePlayer, buildPerformance, createPlayer, type PlayerEvents, type SequenceToken } from '@/lib/sign-performance';
 import type { HeadTurnDirection } from '@/lib/sign-motion';
+import { HAMNOSYS_RESEARCH_FIXTURES } from '@/lib/hamnosys/fixtures';
+import { parseResearchSignXml } from '@/lib/hamnosys/parser';
+import type { SigningPose } from '@/lib/sign-animations';
 
 export type AvatarProps = PlayerEvents & { sequence: SequenceToken[]; position: number; playing: boolean; speed?: number; revision: number };
 type DemoTurn = { direction: HeadTurnDirection; id: number };
@@ -31,7 +34,7 @@ function CameraRig({ close }: { close: boolean }) {
   }, -3);
   return null;
 }
-function Performer(props: AvatarProps & { demoTurn: DemoTurn | null }) {
+function Performer(props: AvatarProps & { demoTurn: DemoTurn | null; researchPose: SigningPose | null }) {
   const queue = useMemo(() => buildPerformance(props.sequence), [props.sequence]);
   const pose = useMemo(() => { const initial = createSigningPose(); blendPose(NEUTRAL, NEUTRAL, 0, initial); return initial; }, []);
   const player = useRef(createPlayer(props.position));
@@ -58,6 +61,7 @@ function Performer(props: AvatarProps & { demoTurn: DemoTurn | null }) {
   useFrame((_state, delta) => {
     const p = controls.current;
     advancePlayer(queue, player.current, Math.min(delta, 0.05), p.speed ?? 1, p.playing, pose, events);
+    if (props.researchPose) blendPose(props.researchPose, props.researchPose, 0, pose);
   }, -2);
   return <HumanSigner pose={pose} player={player} queue={queue} demoTurn={props.demoTurn} />;
 }
@@ -68,6 +72,11 @@ export default function Signer3D(props: AvatarProps) {
   const wrapper = useRef<HTMLDivElement>(null);
   const [colors, setColors] = useState({ stage: '', floor: '', fill: '', warm: '' });
   const [webglOk, setWebglOk] = useState(true);
+  const [researchFixture, setResearchFixture] = useState<string>(HAMNOSYS_RESEARCH_FIXTURES[0].id);
+  const [researchPose, setResearchPose] = useState<SigningPose | null>(null);
+  const selectedFixture = HAMNOSYS_RESEARCH_FIXTURES.find((fixture) => fixture.id === researchFixture) ?? HAMNOSYS_RESEARCH_FIXTURES[0];
+  let researchStatus = 'Not parsed yet';
+  try { parseResearchSignXml(selectedFixture.xml); researchStatus = 'XML and supported tokens valid'; } catch (error) { researchStatus = error instanceof Error ? error.message : 'Invalid research notation'; }
   useEffect(() => {
     setClose(window.matchMedia('(max-width: 767px)').matches);
     try {
@@ -98,6 +107,19 @@ export default function Signer3D(props: AvatarProps) {
       <Button variant={close ? 'ghost' : 'secondary'} size="sm" aria-pressed={!close} onClick={() => setClose(false)} title="Full-body framing"><UserRound />Full body</Button>
       <Button variant={close ? 'secondary' : 'ghost'} size="sm" aria-pressed={close} onClick={() => setClose(true)} title="Upper-body framing"><Scan />Upper body</Button>
     </div>
+    <div className="absolute left-3 bottom-3 z-10 max-w-[min(22rem,calc(100%-1.5rem))] rounded-lg border bg-background/95 p-3 shadow-sm">
+      <p className="text-xs font-bold">HamNoSys research prototype — not verified ISL</p>
+      <label className="mt-2 block text-xs text-muted-foreground" htmlFor="hamnosys-fixture">Synthetic test fixture</label>
+      <select id="hamnosys-fixture" className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-xs" value={researchFixture} onChange={(event) => { setResearchFixture(event.target.value); setResearchPose(null); }}>
+        {HAMNOSYS_RESEARCH_FIXTURES.map((fixture) => <option key={fixture.id} value={fixture.id}>{fixture.label}</option>)}
+      </select>
+      <p className="mt-2 text-[11px] text-muted-foreground">Validation: {researchStatus}</p>
+      <div className="mt-2 flex gap-2">
+        <Button size="sm" onClick={() => { try { setResearchPose(parseResearchSignXml(selectedFixture.xml).pose); } catch { setResearchPose(null); } }}>Preview pose</Button>
+        <Button size="sm" variant="outline" onClick={() => setResearchPose(null)}>Clear preview</Button>
+      </div>
+      <p className="mt-2 text-[10px] text-muted-foreground">Synthetic notation only. Preview is a static pose, not a validated lexical sign.</p>
+    </div>
     {!webglOk && (
       <div className="grid h-full place-items-center p-6 text-center text-sm text-muted-foreground">
         WebGL is unavailable in this browser. Switch to Official video reference to view ISL clips.
@@ -114,7 +136,7 @@ export default function Signer3D(props: AvatarProps) {
         <Lightformer intensity={1} color={colors.warm} position={[-4, 2, 1]} rotation-y={Math.PI / 2} scale={[8, 5, 1]} />
       </Environment>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.012, 0]} receiveShadow><circleGeometry args={[1.3, 48]} /><meshStandardMaterial color={colors.floor} roughness={0.92} /></mesh>
-      <Suspense fallback={null}><Performer {...props} demoTurn={demoTurn} /></Suspense>
+      <Suspense fallback={null}><Performer {...props} demoTurn={demoTurn} researchPose={researchPose} /></Suspense>
       <ContactShadows position={[0, -0.01, 0]} opacity={0.32} blur={2.5} scale={3.2} far={2} resolution={128} frames={1} />
     </Canvas>}
   </div>;
