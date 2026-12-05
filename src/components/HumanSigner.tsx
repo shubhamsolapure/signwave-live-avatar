@@ -229,10 +229,14 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     };
   }, [root, tmp]);
 
-  function rotate(rig: BoneRig | undefined, x: number, y: number, z: number): void {
+  function rotate(rig: BoneRig | undefined, x: number, y: number, z: number, blend = 1): void {
     if (!rig) return;
     tmp.e.set(x, y, z); tmp.q.setFromEuler(tmp.e);
-    rig.bone.quaternion.copy(rig.rest).multiply(tmp.q);
+    tmp.q.premultiply(rig.rest);
+    // A short quaternion ease removes tiny mechanical snaps between sampled poses
+    // while retaining the exact authored target handshape and joint limits.
+    if (blend >= 1) rig.bone.quaternion.copy(tmp.q);
+    else rig.bone.quaternion.slerp(tmp.q, clamp(blend, 0, 1));
   }
   function aim(bone: THREE.Bone, basis: AimBasis, target: Vec3): void {
     bone.getWorldPosition(tmp.a);
@@ -245,6 +249,8 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     bone.quaternion.copy(tmp.q); bone.updateWorldMatrix(false, true);
   }
   useFrame(({ gl }, delta) => {
+    // A 42 ms time-constant eases wrist and finger joints without changing sign targets.
+    const handBlend = 1 - Math.exp(-Math.max(0, Math.min(delta, 0.05)) * 24);
     // Cosmetic motion shares the performance clock, so Pause freezes the entire pose.
     const t = cosmetic.current ? player.current.elapsed : 0;
     const item = queue.items[player.current.index];
@@ -281,7 +287,7 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
       tmp.e.set(frame.palm[0], frame.palm[1], frame.palm[2]);
       tmp.q.setFromEuler(tmp.e).multiply(rig.upright);
       rig.forearm.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent);
-      rig.hand.quaternion.copy(tmp.q);
+      rig.hand.quaternion.slerp(tmp.q, handBlend);
       // ISO/IEC 19774-1 (HAnim) hand joint mapping on Wolf3D / ReadyPlayerMe skeleton:
       // MCP (1): +X palmar flexion [0..1.57], Z abduction [-0.35..0.35]
       // PIP (2): +X 1-DOF hinge [0..1.85]
@@ -292,17 +298,17 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
         const pip = clamp(finger.pip, 0, 1.85);
         const dip = clamp(finger.dip, 0, 1.35);
         const spread = clamp(finger.spread, -0.35, 0.35);
-        rotate(joints[0], mcp, 0, rig.side * spread);
-        rotate(joints[1], pip, 0, 0);
-        rotate(joints[2], dip, 0, 0);
+        rotate(joints[0], mcp, 0, rig.side * spread, handBlend);
+        rotate(joints[1], pip, 0, 0, handBlend);
+        rotate(joints[2], dip, 0, 0, handBlend);
       }
       const thumb = frame.handshape.thumb;
       const opp = clamp(thumb.opposition, 0, 1.1);
       const flex = clamp(thumb.flexion, 0, 1.3);
       // Thumb CMC (1), MCP (2), IP (3)
-      rotate(rig.thumb[0], opp * 0.68 + flex * 0.22, rig.side * opp * 0.32, -rig.side * opp * 0.42);
-      rotate(rig.thumb[1], flex * 0.42, 0, -rig.side * flex * 0.62);
-      rotate(rig.thumb[2], flex * 0.32, 0, -rig.side * flex * 0.48);
+      rotate(rig.thumb[0], opp * 0.68 + flex * 0.22, rig.side * opp * 0.32, -rig.side * opp * 0.42, handBlend);
+      rotate(rig.thumb[1], flex * 0.42, 0, -rig.side * flex * 0.62, handBlend);
+      rotate(rig.thumb[2], flex * 0.32, 0, -rig.side * flex * 0.48, handBlend);
     }
     if (!ready.current) {
       ready.current = true;
