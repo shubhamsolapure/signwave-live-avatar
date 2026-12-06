@@ -144,9 +144,28 @@
       statusEl.textContent = `Found ${selectedFiles.length} MP4 files.`;
     });
 
-    async function seekVideo(video, time) {
+    async function waitMetadata(video) {
+      if (video.readyState >= 2) return true;
       return new Promise((resolve) => {
-        const onSeeked = () => { video.removeEventListener("seeked", onSeeked); resolve(); };
+        const timer = setTimeout(() => resolve(false), 3000);
+        const done = (ok) => { clearTimeout(timer); video.onloadeddata = null; video.onerror = null; resolve(ok); };
+        video.onloadeddata = () => done(true);
+        video.onerror = () => done(false);
+      });
+    }
+
+    async function seekVideo(video, time) {
+      if (Math.abs(video.currentTime - time) < 0.01) return;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          video.removeEventListener("seeked", onSeeked);
+          resolve();
+        }, 1200);
+        const onSeeked = () => {
+          clearTimeout(timer);
+          video.removeEventListener("seeked", onSeeked);
+          resolve();
+        };
         video.addEventListener("seeked", onSeeked);
         video.currentTime = time;
       });
@@ -195,75 +214,86 @@
         prog.value = Math.round(((i + 1) / queue.length) * 100);
 
         const url = URL.createObjectURL(file);
-        video.src = url;
-        await new Promise((r) => { video.onloadedmetadata = r; video.onerror = r; });
-        const rawDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1.5;
-        const duration = Math.round(clamp(rawDur, 0.6, 4.0) * 1000) / 1000;
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
-
-        let lastR = { wrist: [...NEUTRAL_R], palm: [...NEUTRAL_PALM_R], handshape: neutralHandshape() };
-        let lastL = { wrist: [...NEUTRAL_L], palm: [...NEUTRAL_PALM_L], handshape: neutralHandshape() };
-        const keyframes = [];
-
-        for (let k = 0; k < numSamples; k++) {
-          const tSeek = rawDur * (k / Math.max(1, numSamples - 1)) * 0.96;
-          await seekVideo(video, tSeek);
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-          const poseRes = poseLm.detect(canvas);
-          const handRes = handLm.detect(canvas);
-
-          let rWrist = [...lastR.wrist], lWrist = [...lastL.wrist];
-          if (poseRes.landmarks?.[0]) {
-            const plm = poseRes.landmarks[0];
-            const lSh = plm[11], rSh = plm[12];
-            const shCx = (lSh.x + rSh.x) * 0.5, shCy = (lSh.y + rSh.y) * 0.5, shCz = (lSh.z + rSh.z) * 0.5;
-            const shW = Math.max(0.15, Math.hypot(lSh.x - rSh.x, lSh.y - rSh.y));
-            const rw = plm[16], lw = plm[15];
-            if ((rw.visibility ?? 1) > 0.35) {
-              rWrist = [
-                round4(clamp(((shCx - rw.x) / shW) * 0.4, -0.55, 0.55)),
-                round4(clamp(1.42 - ((rw.y - shCy) / shW) * 0.44, 0.86, 1.58)),
-                round4(clamp(0.36 - (rw.z - shCz) * 0.35, 0.29, 0.5)),
-              ];
-            }
-            if ((lw.visibility ?? 1) > 0.35) {
-              lWrist = [
-                round4(clamp(((shCx - lw.x) / shW) * 0.4, -0.55, 0.55)),
-                round4(clamp(1.42 - ((lw.y - shCy) / shW) * 0.44, 0.86, 1.58)),
-                round4(clamp(0.36 - (lw.z - shCz) * 0.35, 0.29, 0.5)),
-              ];
-            }
+        try {
+          video.src = url;
+          const loaded = await waitMetadata(video);
+          if (!loaded || !video.videoWidth) {
+            log(`⚠ skipped ${gloss} (${file.name}): could not decode video`);
+            continue;
           }
+          const rawDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1.5;
+          const duration = Math.round(clamp(rawDur, 0.6, 4.0) * 1000) / 1000;
+          canvas.width = video.videoWidth || 640;
+          canvas.height = video.videoHeight || 480;
 
-          const rFrame = { wrist: rWrist, palm: [...lastR.palm], handshape: lastR.handshape };
-          const lFrame = { wrist: lWrist, palm: [...lastL.palm], handshape: lastL.handshape };
-          if (handRes.worldLandmarks && handRes.handedness) {
-            handRes.handedness.forEach((handed, hIdx) => {
-              const isRight = handed[0]?.categoryName?.toLowerCase() === "left";
-              const wLms = handRes.worldLandmarks[hIdx];
-              if (!wLms) return;
-              const hs = extractHandshape(wLms);
-              const palm = extractPalmEuler(wLms, isRight);
-              if (isRight) { rFrame.palm = palm; rFrame.handshape = hs; }
-              else { lFrame.palm = palm; lFrame.handshape = hs; }
+          let lastR = { wrist: [...NEUTRAL_R], palm: [...NEUTRAL_PALM_R], handshape: neutralHandshape() };
+          let lastL = { wrist: [...NEUTRAL_L], palm: [...NEUTRAL_PALM_L], handshape: neutralHandshape() };
+          const keyframes = [];
+
+          for (let k = 0; k < numSamples; k++) {
+            const tSeek = rawDur * (k / Math.max(1, numSamples - 1)) * 0.94;
+            await seekVideo(video, tSeek);
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            const poseRes = poseLm.detect(canvas);
+            const handRes = handLm.detect(canvas);
+
+            let rWrist = [...lastR.wrist], lWrist = [...lastL.wrist];
+            if (poseRes.landmarks?.[0]) {
+              const plm = poseRes.landmarks[0];
+              const lSh = plm[11], rSh = plm[12];
+              const shCx = (lSh.x + rSh.x) * 0.5, shCy = (lSh.y + rSh.y) * 0.5, shCz = (lSh.z + rSh.z) * 0.5;
+              const shW = Math.max(0.15, Math.hypot(lSh.x - rSh.x, lSh.y - rSh.y));
+              const rw = plm[16], lw = plm[15];
+              if ((rw.visibility ?? 1) > 0.35) {
+                rWrist = [
+                  round4(clamp(((shCx - rw.x) / shW) * 0.4, -0.55, 0.55)),
+                  round4(clamp(1.42 - ((rw.y - shCy) / shW) * 0.44, 0.86, 1.58)),
+                  round4(clamp(0.36 - (rw.z - shCz) * 0.35, 0.29, 0.5)),
+                ];
+              }
+              if ((lw.visibility ?? 1) > 0.35) {
+                lWrist = [
+                  round4(clamp(((shCx - lw.x) / shW) * 0.4, -0.55, 0.55)),
+                  round4(clamp(1.42 - ((lw.y - shCy) / shW) * 0.44, 0.86, 1.58)),
+                  round4(clamp(0.36 - (lw.z - shCz) * 0.35, 0.29, 0.5)),
+                ];
+              }
+            }
+
+            const rFrame = { wrist: rWrist, palm: [...lastR.palm], handshape: lastR.handshape };
+            const lFrame = { wrist: lWrist, palm: [...lastL.palm], handshape: lastL.handshape };
+            if (handRes.worldLandmarks && handRes.handedness) {
+              handRes.handedness.forEach((handed, hIdx) => {
+                const isRight = handed[0]?.categoryName?.toLowerCase() === "left";
+                const wLms = handRes.worldLandmarks[hIdx];
+                if (!wLms) return;
+                const hs = extractHandshape(wLms);
+                const palm = extractPalmEuler(wLms, isRight);
+                if (isRight) { rFrame.palm = palm; rFrame.handshape = hs; }
+                else { lFrame.palm = palm; lFrame.handshape = hs; }
+              });
+            }
+            lastR = rFrame;
+            lastL = lFrame;
+            keyframes.push({
+              t: Math.round(duration * (k / Math.max(1, numSamples - 1)) * 1000) / 1000,
+              phase: k === 0 ? "prep" : k === numSamples - 1 ? "hold" : "stroke",
+              right: rFrame,
+              left: lFrame,
             });
           }
-          lastR = rFrame;
-          lastL = lFrame;
-          keyframes.push({
-            t: Math.round(duration * (k / Math.max(1, numSamples - 1)) * 1000) / 1000,
-            phase: k === 0 ? "prep" : k === numSamples - 1 ? "hold" : "stroke",
-            right: rFrame,
-            left: lFrame,
-          });
-        }
 
-        URL.revokeObjectURL(url);
-        output[gloss] = output[gloss] || [];
-        output[gloss].push({ file: file.name, status: "prototype", source_dataset: "amrita-slr", duration, keyframes });
-        log(`✓ ${gloss} (${file.name}) -> ${keyframes.length} keyframes`);
+          output[gloss] = output[gloss] || [];
+          output[gloss].push({ file: file.name, status: "prototype", source_dataset: "amrita-slr", duration, keyframes });
+          extractedJson = output;
+          downloadBtn.disabled = false;
+          log(`✓ ${gloss} (${file.name}) -> ${keyframes.length} keyframes`);
+        } catch (err) {
+          log(`⚠ error on ${gloss} (${file.name}): ${err?.message || err}`);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
       }
 
       handLm.close();
