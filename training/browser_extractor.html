@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignWave — Browser MediaPipe Landmark Extractor</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; background: #0f172a; color: #e2e8f0; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 1.25rem; margin-bottom: 1rem; }
+    h1 { margin: 0 0 0.5rem; font-size: 1.4rem; }
+    p { color: #94a3b8; font-size: 0.92rem; line-height: 1.5; }
+    label { display: inline-flex; align-items: center; gap: 0.5rem; margin-right: 1rem; font-size: 0.9rem; }
+    input[type="number"] { width: 4.5rem; padding: 0.35rem; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+    button { background: #ea580c; color: #fff; border: none; border-radius: 10px; padding: 0.65rem 1.1rem; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    pre { background: #020617; border: 1px solid #1e293b; border-radius: 10px; padding: 0.85rem; max-height: 260px; overflow: auto; font-size: 0.8rem; color: #cbd5e1; }
+    progress { width: 100%; height: 12px; margin: 0.75rem 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>SignWave Browser Landmark Extractor (WebAssembly)</h1>
+    <p>
+      Runs Google MediaPipe Hand &amp; Pose Landmarker locally in Chrome/Edge via WebAssembly (no Windows DLL blocking).
+      Select your extracted Amrita SLR folder (<code>extracted/sign project</code>) to generate <code>amrita_motions.json</code>
+      in SignWave's <code>SignAnimation</code> keyframe format.
+    </p>
+    <div style="margin: 1rem 0;">
+      <input id="folderInput" type="file" webkitdirectory multiple accept="video/mp4" />
+    </div>
+    <div>
+      <label>Clips per gloss: <input id="perGloss" type="number" min="1" max="20" value="1" /></label>
+      <label>Keyframes per clip: <input id="numSamples" type="number" min="3" max="15" value="7" /></label>
+      <button id="runBtn" disabled>Extract Landmarks</button>
+      <button id="downloadBtn" disabled style="background:#0284c7; margin-left:0.5rem;">Download amrita_motions.json</button>
+    </div>
+    <progress id="prog" value="0" max="100"></progress>
+    <div id="status" style="font-size:0.88rem; color:#cbd5e1;">Select the extracted dataset folder to begin.</div>
+  </div>
+  <pre id="log"></pre>
+
+  <script type="module">
+    import { FilesetResolver, HandLandmarker, PoseLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs";
+
+    const folderInput = document.getElementById("folderInput");
+    const runBtn = document.getElementById("runBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const perGlossInput = document.getElementById("perGloss");
+    const numSamplesInput = document.getElementById("numSamples");
+    const prog = document.getElementById("prog");
+    const statusEl = document.getElementById("status");
+    const logEl = document.getElementById("log");
+
+    let selectedFiles = [];
+    let extractedJson = null;
+
+    const log = (msg) => {
+      logEl.textContent += msg + "\n";
+      logEl.scrollTop = logEl.scrollHeight;
+    };
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const norm = (a) => Math.hypot(a[0], a[1], a[2]);
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const round4 = (v) => Math.round(v * 10000) / 10000;
+
+    function jointAngle(a, b, c) {
+      const v1 = sub(b, a), v2 = sub(c, b);
+      const n1 = norm(v1), n2 = norm(v2);
+      if (n1 < 1e-6 || n2 < 1e-6) return 0;
+      return Math.acos(clamp(dot(v1, v2) / (n1 * n2), -1, 1));
+    }
+
+    const FINGER_IDX = [[5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
+    const NEUTRAL_R = [-0.19, 0.98, 0.32];
+    const NEUTRAL_L = [0.19, 0.98, 0.32];
+    const NEUTRAL_PALM_R = [0.25, 0.25, -0.3];
+    const NEUTRAL_PALM_L = [0.25, -0.25, 0.3];
+
+    function neutralHandshape() {
+      return {
+        thumb: { opposition: 0.2, flexion: 0.1 },
+        fingers: [0.12, 0.15, 0.18, 0.21].map((c, i) => ({
+          mcp: round4(c * 1.05), pip: round4(c * 1.35), dip: round4(c * 0.9), spread: round4((i - 1.5) * 0.09),
+        })),
+      };
+    }
+
+    function extractHandshape(worldLms) {
+      const pts = worldLms.map((lm) => [lm.x, lm.y, lm.z]);
+      const wrist = pts[0], midMcp = pts[9];
+      const palmLen = Math.max(1e-5, norm(sub(midMcp, wrist)));
+      const across = sub(pts[17], pts[5]);
+      const acrossLen = Math.max(1e-5, norm(across));
+      const acrossDir = across.map((v) => v / acrossLen);
+
+      const fingers = FINGER_IDX.map(([m, p, d, t], i) => {
+        const mcp = clamp(jointAngle(wrist, pts[m], pts[p]), 0, 1.57);
+        const pip = clamp(jointAngle(pts[m], pts[p], pts[d]), 0, 1.85);
+        const dip = clamp(jointAngle(pts[p], pts[d], pts[t]), 0, 1.35);
+        const prox = sub(pts[p], pts[m]);
+        const pn = Math.max(1e-5, norm(prox));
+        const lateral = dot(prox.map((v) => v / pn), acrossDir);
+        const spread = clamp(lateral * 0.35 + (i - 1.5) * 0.08 * 0.4, -0.35, 0.35);
+        return { mcp: round4(mcp), pip: round4(pip), dip: round4(dip), spread: round4(spread) };
+      });
+
+      const thumbFlex = clamp((jointAngle(pts[1], pts[2], pts[3]) + jointAngle(pts[2], pts[3], pts[4])) * 0.65, 0, 1.3);
+      const pinkyDist = norm(sub(pts[4], pts[17])) / palmLen;
+      const opp = clamp(1.1 - pinkyDist * 0.75, 0, 1.1);
+      return { thumb: { opposition: round4(opp), flexion: round4(thumbFlex) }, fingers };
+    }
+
+    function extractPalmEuler(worldLms, isRight) {
+      const pts = worldLms.map((lm) => [isRight ? lm.x : -lm.x, -lm.y, -lm.z]);
+      const wrist = pts[0];
+      const fyRaw = sub(pts[9], wrist);
+      const fn = Math.max(1e-5, norm(fyRaw));
+      const fy = fyRaw.map((v) => v / fn);
+      const axRaw = isRight ? sub(pts[5], pts[17]) : sub(pts[17], pts[5]);
+      const an = Math.max(1e-5, norm(axRaw));
+      const fx = axRaw.map((v) => v / an);
+      const fzRaw = cross(fx, fy);
+      const fzn = Math.max(1e-5, norm(fzRaw));
+      const fz = fzRaw.map((v) => v / fzn);
+      return [
+        round4(clamp(Math.asin(clamp(-fy[2], -1, 1)), -1.4, 1.4)),
+        round4(clamp(Math.atan2(fz[0], fz[2]), -2.8, 2.8)),
+        round4(clamp(Math.atan2(fx[1], fy[1]), -1.5, 1.5)),
+      ];
+    }
+
+    function parseGloss(file) {
+      const parts = (file.webkitRelativePath || file.name).split("/");
+      const folder = parts.length >= 2 ? parts[parts.length - 2] : "";
+      return folder.replace(/^\d+\./, "").trim().toLowerCase();
+    }
+
+    folderInput.addEventListener("change", () => {
+      selectedFiles = Array.from(folderInput.files || []).filter((f) => f.name.toLowerCase().endsWith(".mp4"));
+      runBtn.disabled = selectedFiles.length === 0;
+      statusEl.textContent = `Found ${selectedFiles.length} MP4 files.`;
+    });
+
+    async function seekVideo(video, time) {
+      return new Promise((resolve) => {
+        const onSeeked = () => { video.removeEventListener("seeked", onSeeked); resolve(); };
+        video.addEventListener("seeked", onSeeked);
+        video.currentTime = time;
+      });
+    }
+
+    runBtn.addEventListener("click", async () => {
+      runBtn.disabled = true;
+      downloadBtn.disabled = true;
+      logEl.textContent = "";
+      const perGloss = Math.max(1, Number(perGlossInput.value) || 1);
+      const numSamples = Math.max(3, Number(numSamplesInput.value) || 7);
+
+      const queue = [];
+      const counts = {};
+      for (const f of selectedFiles.sort((a, b) => a.name.localeCompare(b.name))) {
+        const g = parseGloss(f);
+        if (!g) continue;
+        counts[g] = (counts[g] || 0);
+        if (counts[g] < perGloss) {
+          counts[g]++;
+          queue.push({ gloss: g, file: f });
+        }
+      }
+
+      statusEl.textContent = "Loading MediaPipe WebAssembly models...";
+      const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm");
+      const handLm = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task" },
+        numHands: 2, minHandDetectionConfidence: 0.35, runningMode: "IMAGE",
+      });
+      const poseLm = await PoseLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task" },
+        numPoses: 1, minPoseDetectionConfidence: 0.35, runningMode: "IMAGE",
+      });
+
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+
+      const output = {};
+      for (let i = 0; i < queue.length; i++) {
+        const { gloss, file } = queue[i];
+        statusEl.textContent = `Processing ${i + 1}/${queue.length}: ${gloss} (${file.name})`;
+        prog.value = Math.round(((i + 1) / queue.length) * 100);
+
+        const url = URL.createObjectURL(file);
+        video.src = url;
+        await new Promise((r) => { video.onloadedmetadata = r; video.onerror = r; });
+        const rawDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1.5;
+        const duration = Math.round(clamp(rawDur, 0.6, 4.0) * 1000) / 1000;
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+
+        let lastR = { wrist: [...NEUTRAL_R], palm: [...NEUTRAL_PALM_R], handshape: neutralHandshape() };
+        let lastL = { wrist: [...NEUTRAL_L], palm: [...NEUTRAL_PALM_L], handshape: neutralHandshape() };
+        const keyframes = [];
+
+        for (let k = 0; k < numSamples; k++) {
+          const tSeek = rawDur * (k / Math.max(1, numSamples - 1)) * 0.96;
+          await seekVideo(video, tSeek);
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+          const poseRes = poseLm.detect(canvas);
+          const handRes = handLm.detect(canvas);
+
+          let rWrist = [...lastR.wrist], lWrist = [...lastL.wrist];
+          if (poseRes.landmarks?.[0]) {
+            const plm = poseRes.landmarks[0];
+            const lSh = plm[11], rSh = plm[12];
+            const shCx = (lSh.x + rSh.x) * 0.5, shCy = (lSh.y + rSh.y) * 0.5, shCz = (lSh.z + rSh.z) * 0.5;
+            const shW = Math.max(0.15, Math.hypot(lSh.x - rSh.x, lSh.y - rSh.y));
+            const rw = plm[16], lw = plm[15];
+            if ((rw.visibility ?? 1) > 0.35) {
+              rWrist = [
+                round4(clamp(((shCx - rw.x) / shW) * 0.4, -0.55, 0.55)),
+                round4(clamp(1.42 - ((rw.y - shCy) / shW) * 0.44, 0.86, 1.58)),
+                round4(clamp(0.36 - (rw.z - shCz) * 0.35, 0.29, 0.5)),
+              ];
+            }
+            if ((lw.visibility ?? 1) > 0.35) {
+              lWrist = [
+                round4(clamp(((shCx - lw.x) / shW) * 0.4, -0.55, 0.55)),
+                round4(clamp(1.42 - ((lw.y - shCy) / shW) * 0.44, 0.86, 1.58)),
+                round4(clamp(0.36 - (lw.z - shCz) * 0.35, 0.29, 0.5)),
+              ];
+            }
+          }
+
+          const rFrame = { wrist: rWrist, palm: [...lastR.palm], handshape: lastR.handshape };
+          const lFrame = { wrist: lWrist, palm: [...lastL.palm], handshape: lastL.handshape };
+          if (handRes.worldLandmarks && handRes.handedness) {
+            handRes.handedness.forEach((handed, hIdx) => {
+              const isRight = handed[0]?.categoryName?.toLowerCase() === "left";
+              const wLms = handRes.worldLandmarks[hIdx];
+              if (!wLms) return;
+              const hs = extractHandshape(wLms);
+              const palm = extractPalmEuler(wLms, isRight);
+              if (isRight) { rFrame.palm = palm; rFrame.handshape = hs; }
+              else { lFrame.palm = palm; lFrame.handshape = hs; }
+            });
+          }
+          lastR = rFrame;
+          lastL = lFrame;
+          keyframes.push({
+            t: Math.round(duration * (k / Math.max(1, numSamples - 1)) * 1000) / 1000,
+            phase: k === 0 ? "prep" : k === numSamples - 1 ? "hold" : "stroke",
+            right: rFrame,
+            left: lFrame,
+          });
+        }
+
+        URL.revokeObjectURL(url);
+        output[gloss] = output[gloss] || [];
+        output[gloss].push({ file: file.name, status: "prototype", source_dataset: "amrita-slr", duration, keyframes });
+        log(`✓ ${gloss} (${file.name}) -> ${keyframes.length} keyframes`);
+      }
+
+      handLm.close();
+      poseLm.close();
+      extractedJson = output;
+      downloadBtn.disabled = false;
+      runBtn.disabled = false;
+      statusEl.textContent = `Done! Extracted ${Object.keys(output).length} glosses. Click Download amrita_motions.json.`;
+    });
+
+    downloadBtn.addEventListener("click", () => {
+      if (!extractedJson) return;
+      const blob = new Blob([JSON.stringify(extractedJson, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "amrita_motions.json";
+      a.click();
+    });
+  </script>
+</body>
+</html>
