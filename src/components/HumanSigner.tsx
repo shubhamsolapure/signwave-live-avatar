@@ -11,7 +11,25 @@ import type { Performance, PlayerState } from '@/lib/sign-performance';
 
 type BoneRig = { bone: THREE.Bone; rest: THREE.Quaternion };
 type AimBasis = { direction: THREE.Vector3; world: THREE.Quaternion };
-type ArmRig = { side: number; arm: THREE.Bone; forearm: THREE.Bone; hand: THREE.Bone; armBasis: AimBasis; forearmBasis: AimBasis; upper: number; lower: number; upright: THREE.Quaternion; fingers: (BoneRig | undefined)[][]; thumb: (BoneRig | undefined)[]; shoulder: Vec3; target: Vec3; pole: Vec3; ik: ReturnType<typeof createIKResult> };
+type ArmRig = {
+  side: number;
+  arm: THREE.Bone;
+  forearm: THREE.Bone;
+  hand: THREE.Bone;
+  armBasis: AimBasis;
+  forearmBasis: AimBasis;
+  forearmLocalDir: THREE.Vector3;
+  handToForearmRest: THREE.Quaternion;
+  upper: number;
+  lower: number;
+  upright: THREE.Quaternion;
+  fingers: (BoneRig | undefined)[][];
+  thumb: (BoneRig | undefined)[];
+  shoulder: Vec3;
+  target: Vec3;
+  pole: Vec3;
+  ik: ReturnType<typeof createIKResult>;
+};
 const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
 const SIDES = ['right', 'left'] as const;
 
@@ -183,12 +201,16 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
       const upper = tmp.a.distanceTo(tmp.b), lower = tmp.b.distanceTo(tmp.c);
       if (!Number.isFinite(upper + lower) || upper < 0.0001 || lower < 0.0001) continue;
       const armBasis = { direction: tmp.b.clone().sub(tmp.a).normalize(), world: arm.getWorldQuaternion(new THREE.Quaternion()) };
-      const forearmBasis = { direction: tmp.c.clone().sub(tmp.b).normalize(), world: forearm.getWorldQuaternion(new THREE.Quaternion()) };
+      const forearmWorld = forearm.getWorldQuaternion(new THREE.Quaternion());
+      const forearmDir = tmp.c.clone().sub(tmp.b).normalize();
+      const forearmBasis = { direction: forearmDir, world: forearmWorld };
+      const forearmLocalDir = forearmDir.clone().applyQuaternion(forearmWorld.clone().invert()).normalize();
       const side = i === 0 ? -1 : 1;
       const mid1 = bones.current[`${name}handmiddle1`]?.bone;
       const idx1 = bones.current[`${name}handindex1`]?.bone;
       const pnk1 = bones.current[`${name}handpinky1`]?.bone;
       wrist.getWorldQuaternion(tmp.world);
+      const handToForearmRest = tmp.world.clone().invert().multiply(forearmWorld);
       let upright: THREE.Quaternion;
       if (mid1 && idx1 && pnk1) {
         // ISO/IEC 19774-1 (HAnim) anatomical palm basis from radiocarpal (wrist) & MCP knuckles
@@ -210,7 +232,7 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
         tmp.q.setFromUnitVectors(tmp.d, tmp.b.set(0, 1, 0)).multiply(tmp.world);
         upright = tmp.q.clone();
       }
-      arms.current.push({ side, arm, forearm, hand: wrist, armBasis, forearmBasis, upper, lower, upright,
+      arms.current.push({ side, arm, forearm, hand: wrist, armBasis, forearmBasis, forearmLocalDir, handToForearmRest, upper, lower, upright,
         fingers: FINGERS.map((finger) => {
           const chain = [1, 2, 3].map((joint) => bones.current[`${name}hand${finger.toLowerCase()}${joint}`]);
           return isConnectedRigChain([wrist, ...chain.map((joint) => joint?.bone)])
@@ -313,18 +335,34 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
       const frame = rig.side < 0 ? visiblePose.right : visiblePose.left;
       rig.arm.getWorldPosition(tmp.a);
       rig.shoulder[0] = tmp.a.x; rig.shoulder[1] = tmp.a.y; rig.shoulder[2] = tmp.a.z;
-      rig.pole[0] = rig.side * 0.65; rig.pole[1] = 1.0; rig.pole[2] = 0.24;
+      // Keep elbows naturally out to the sides and slightly back so forearms never clip the torso
+      rig.pole[0] = rig.side * 0.85; rig.pole[1] = 1.05; rig.pole[2] = -0.35;
       solveTwoBoneIK(rig.shoulder, rig.target, rig.pole, rig.upper, rig.lower, rig.ik);
-      const forearmTwist = clamp(frame.palm[1] * 0.4 + frame.palm[2] * 0.3, -1.0, 1.0) * rig.side;
       aim(rig.arm, rig.armBasis, rig.ik.elbow, armBlend);
-      aim(rig.forearm, rig.forearmBasis, rig.ik.wrist, armBlend, forearmTwist);
+
+      // Compute target world orientation of the hand, then align forearm roll to match it
+      // so the forearm pronates/supinates naturally with zero pinched/twisted wrist cuff.
       tmp.e.set(
         clamp(frame.palm[0], -1.35, 1.35),
         clamp(frame.palm[1], -2.6, 2.6),
         clamp(frame.palm[2], -1.35, 1.35),
       );
-      tmp.q.setFromEuler(tmp.e).multiply(rig.upright);
-      rig.forearm.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent);
+      const handWorldTarget = tmp.world.setFromEuler(tmp.e).multiply(rig.upright).clone();
+      const idealForearmWorld = handWorldTarget.clone().multiply(rig.handToForearmRest);
+      rig.forearm.getWorldPosition(tmp.a);
+      tmp.c.set(rig.ik.wrist[0], rig.ik.wrist[1], rig.ik.wrist[2]).sub(tmp.a);
+      if (tmp.c.lengthSq() > 1e-12) {
+        tmp.c.normalize();
+        tmp.d.copy(rig.forearmLocalDir).applyQuaternion(idealForearmWorld).normalize();
+        tmp.q.setFromUnitVectors(tmp.d, tmp.c).multiply(idealForearmWorld);
+        rig.arm.getWorldQuaternion(tmp.parent).invert();
+        tmp.q.premultiply(tmp.parent);
+        rig.forearm.quaternion.slerp(tmp.q, armBlend);
+        rig.forearm.updateWorldMatrix(false, true);
+      }
+
+      rig.forearm.getWorldQuaternion(tmp.parent).invert();
+      tmp.q.copy(handWorldTarget).premultiply(tmp.parent);
       rig.hand.quaternion.slerp(tmp.q, handBlend);
       // ISO/IEC 19774-1 (HAnim) hand joint mapping on Wolf3D / ReadyPlayerMe skeleton:
       // MCP (1): +X palmar flexion [0..1.57], Z abduction [-0.35..0.35]
