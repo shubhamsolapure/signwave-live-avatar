@@ -240,7 +240,7 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     if (blend >= 1) rig.bone.quaternion.copy(tmp.q);
     else rig.bone.quaternion.slerp(tmp.q, clamp(blend, 0, 1));
   }
-  function aim(bone: THREE.Bone, basis: AimBasis, target: Vec3, blend: number): void {
+  function aim(bone: THREE.Bone, basis: AimBasis, target: Vec3, blend: number, twistY = 0): void {
     bone.getWorldPosition(tmp.a);
     tmp.c.set(target[0], target[1], target[2]).sub(tmp.a);
     if (tmp.c.lengthSq() < 1e-12) return;
@@ -248,6 +248,10 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     // Solve from the cached bind basis, not last frame's axis: no accumulated roll/drift.
     tmp.q.setFromUnitVectors(basis.direction, tmp.c).multiply(basis.world);
     if (bone.parent) { bone.parent.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent); }
+    if (twistY !== 0) {
+      tmp.e.set(0, twistY, 0);
+      tmp.q.multiply(tmp.world.setFromEuler(tmp.e));
+    }
     bone.quaternion.slerp(tmp.q, clamp(blend, 0, 1)); bone.updateWorldMatrix(false, true);
   }
   useFrame(({ gl }, delta) => {
@@ -311,16 +315,9 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
       rig.shoulder[0] = tmp.a.x; rig.shoulder[1] = tmp.a.y; rig.shoulder[2] = tmp.a.z;
       rig.pole[0] = rig.side * 0.65; rig.pole[1] = 1.0; rig.pole[2] = 0.24;
       solveTwoBoneIK(rig.shoulder, rig.target, rig.pole, rig.upper, rig.lower, rig.ik);
+      const forearmTwist = clamp(frame.palm[1] * 0.4 + frame.palm[2] * 0.3, -1.0, 1.0) * rig.side;
       aim(rig.arm, rig.armBasis, rig.ik.elbow, armBlend);
-      aim(rig.forearm, rig.forearmBasis, rig.ik.wrist, armBlend);
-      // Share pronation/supination with the forearm so the wrist never twists 180 deg like a candy wrapper
-      const forearmTwist = clamp(frame.palm[1] * 0.45 + frame.palm[2] * 0.35, -1.15, 1.15);
-      if (Math.abs(forearmTwist) > 0.01) {
-        tmp.e.set(0, forearmTwist * rig.side, 0);
-        tmp.q.setFromEuler(tmp.e);
-        rig.forearm.quaternion.multiply(tmp.q);
-        rig.forearm.updateWorldMatrix(false, true);
-      }
+      aim(rig.forearm, rig.forearmBasis, rig.ik.wrist, armBlend, forearmTwist);
       tmp.e.set(
         clamp(frame.palm[0], -1.35, 1.35),
         clamp(frame.palm[1], -2.6, 2.6),
