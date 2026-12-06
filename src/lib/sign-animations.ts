@@ -1,4 +1,5 @@
 import { blendOrientation, blendVector, clamp, minimumJerk, safeWrist, type Vec3 } from './sign-motion';
+import AMRITA_MOTIONS from './amrita-motions.json';
 
 export type Finger = { mcp: number; pip: number; dip: number; spread: number };
 export type Handshape = { thumb: { opposition: number; flexion: number }; fingers: [Finger, Finger, Finger, Finger] };
@@ -356,7 +357,11 @@ const COORDINATED_SIGNS: Record<string, SignAnimation> = {
   },
 };
 
-const MERGED_ANIMATIONS = { ...RAW_ANIMATIONS, ...COORDINATED_SIGNS };
+const MERGED_ANIMATIONS = {
+  ...RAW_ANIMATIONS,
+  ...COORDINATED_SIGNS,
+  ...(AMRITA_MOTIONS as unknown as Record<string, SignAnimation>),
+};
 
 // Both Case-Preserved and Lowercase keys mapped for 100% reliable matching.
 export const SIGN_ANIMATIONS: Record<string, SignAnimation> = {
