@@ -197,7 +197,9 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
         pnk1.getWorldPosition(tmp.c);
         wrist.getWorldPosition(tmp.e1);
         tmp.d.copy(tmp.a).sub(tmp.e1).normalize();
-        tmp.e2.copy(tmp.b).sub(tmp.c).multiplyScalar(-side).normalize();
+        // +X in world space: (index - pinky) * side (+1 left, -1 right -> pinky->index on right, index->pinky on left)
+        tmp.e2.copy(tmp.b).sub(tmp.c).multiplyScalar(side).normalize();
+        // +Z palm forward = +X cross +Y
         tmp.e1.crossVectors(tmp.e2, tmp.d).normalize();
         tmp.e2.crossVectors(tmp.d, tmp.e1).normalize();
         tmp.m.makeBasis(tmp.e2, tmp.d, tmp.e1);
@@ -278,17 +280,52 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     rotate(bones.current['neck'], nod * 0.35, shake * 0.3 + demoYaw * 0.3, grammar === 'question' ? 0.025 * envelope : 0);
     rotate(bones.current['head'], nod, shake + Math.sin(t * 0.45) * 0.01 + demoYaw * 0.64, grammar === 'question' ? 0.04 * envelope : Math.sin(t * 0.35) * 0.007);
     root.updateWorldMatrix(true, true);
+    // Pre-clamp wrist targets with chest clearance and minimum two-hand separation so hands never merge
+    for (let i = 0; i < arms.current.length; i++) {
+      const rig = arms.current[i], visiblePose = completeRig.current ? pose : NEUTRAL;
+      const frame = rig.side < 0 ? visiblePose.right : visiblePose.left;
+      safeWrist(frame.wrist, rig.target);
+      if (Math.abs(rig.target[0]) < 0.16 && rig.target[1] < 1.38) {
+        rig.target[2] = Math.max(rig.target[2], 0.34);
+      }
+    }
+    if (arms.current.length === 2) {
+      const rT = arms.current[0].target, lT = arms.current[1].target;
+      const dx = rT[0] - lT[0], dy = rT[1] - lT[1], dz = rT[2] - lT[2];
+      const dist = Math.hypot(dx, dy, dz);
+      const minSep = 0.11;
+      if (dist < minSep) {
+        const push = (minSep - dist) * 0.5;
+        if (dist > 1e-5) {
+          rT[0] += (dx / dist) * push; rT[1] += (dy / dist) * push; rT[2] += (dz / dist) * push;
+          lT[0] -= (dx / dist) * push; lT[1] -= (dy / dist) * push; lT[2] -= (dz / dist) * push;
+        } else {
+          rT[0] -= push; lT[0] += push;
+        }
+      }
+    }
     for (let i = 0; i < arms.current.length; i++) {
       const rig = arms.current[i], visiblePose = completeRig.current ? pose : NEUTRAL;
       const frame = rig.side < 0 ? visiblePose.right : visiblePose.left;
       rig.arm.getWorldPosition(tmp.a);
       rig.shoulder[0] = tmp.a.x; rig.shoulder[1] = tmp.a.y; rig.shoulder[2] = tmp.a.z;
-      safeWrist(frame.wrist, rig.target);
       rig.pole[0] = rig.side * 0.65; rig.pole[1] = 1.0; rig.pole[2] = 0.24;
       solveTwoBoneIK(rig.shoulder, rig.target, rig.pole, rig.upper, rig.lower, rig.ik);
       aim(rig.arm, rig.armBasis, rig.ik.elbow, armBlend);
       aim(rig.forearm, rig.forearmBasis, rig.ik.wrist, armBlend);
-      tmp.e.set(frame.palm[0], frame.palm[1], frame.palm[2]);
+      // Share pronation/supination with the forearm so the wrist never twists 180 deg like a candy wrapper
+      const forearmTwist = clamp(frame.palm[1] * 0.45 + frame.palm[2] * 0.35, -1.15, 1.15);
+      if (Math.abs(forearmTwist) > 0.01) {
+        tmp.e.set(0, forearmTwist * rig.side, 0);
+        tmp.q.setFromEuler(tmp.e);
+        rig.forearm.quaternion.multiply(tmp.q);
+        rig.forearm.updateWorldMatrix(false, true);
+      }
+      tmp.e.set(
+        clamp(frame.palm[0], -1.35, 1.35),
+        clamp(frame.palm[1], -2.6, 2.6),
+        clamp(frame.palm[2], -1.35, 1.35),
+      );
       tmp.q.setFromEuler(tmp.e).multiply(rig.upright);
       rig.forearm.getWorldQuaternion(tmp.parent).invert(); tmp.q.premultiply(tmp.parent);
       rig.hand.quaternion.slerp(tmp.q, handBlend);
