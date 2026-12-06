@@ -52,14 +52,14 @@ export default function Navbar({ onNavigateSection, practicedCount = 0 }: Navbar
             </span>
             <span className="flex items-baseline gap-1.5">
               <span>SignWave</span>
-              <span className="hidden sm:inline-block rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-sans font-semibold tracking-wider uppercase text-primary">
+              <span className="hidden sm:inline-block whitespace-nowrap rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-sans font-semibold tracking-wider uppercase text-primary">
                 Live Avatar
               </span>
             </span>
           </a>
         </div>
 
-        <nav className="hidden md:flex items-center gap-1 text-sm font-medium" aria-label="Quick navigation">
+        <nav className="hidden md:flex items-center gap-1 whitespace-nowrap text-sm font-medium" aria-label="Quick navigation">
           <button
             onClick={() => scrollTo("workspace-section")}
             className="rounded-lg px-3 py-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"

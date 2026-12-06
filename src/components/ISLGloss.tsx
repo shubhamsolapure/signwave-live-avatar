@@ -94,9 +94,15 @@ export default function ISLGloss({ message, onPlayOnAvatar }: { message: string;
                 {current.video ? <iframe key={current.video + active} className="h-full w-full" title={`AI gloss official ISLRTC clip: ${current.gloss}`} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen src={`https://www.youtube-nocookie.com/embed/${current.video}?autoplay=1&mute=1&controls=1&rel=0&playsinline=1`} />
                   : <div className="flex h-full flex-col items-center justify-center gap-2 overflow-auto p-4 text-center">
                     <AlertTriangle className="text-destructive" />
-                    <p className="font-semibold text-foreground">Unsupported sign · {current.gloss}</p>
+                    <p className="font-semibold text-foreground">
+                      {current.hasPrototype ? `No official video clip · ${current.gloss}` : `Unsupported sign · ${current.gloss}`}
+                    </p>
                     <p className="break-words font-mono text-lg text-foreground">{current.letters.join(" · ")}</p>
-                    <p className="text-sm text-muted-foreground">Fingerspelling needed · no invented gesture</p>
+                    <p className="text-sm text-muted-foreground">
+                      {current.hasPrototype
+                        ? "Experimental 3D prototype available via “Sign gloss on 3D avatar”; confirm with ISLRTC."
+                        : "Fingerspelling needed · no invented gesture"}
+                    </p>
                   </div>}
               </div>
               {current.video && <Button asChild variant="link" className="h-auto whitespace-normal px-0"><a href={`https://www.youtube.com/watch?v=${current.video}`} target="_blank" rel="noreferrer">Open official ISLRTC clip ↗</a></Button>}
