@@ -1,6 +1,6 @@
 import { blendPose, createSigningPose, letterAnimation, NEUTRAL, sampleKeyframes, getSignAnimation, isReviewedAnimation, type SignAnimation, type SigningPose } from './sign-animations';
 
-export type SequenceToken = { word: string | null; letter?: string; punctuation?: string; sourceWord?: string; textOnly?: boolean };
+export type SequenceToken = { word: string | null; letter?: string; punctuation?: string; sourceWord?: string; textOnly?: boolean; experimental?: boolean };
 export type PerformanceItem = { token: SequenceToken; supported: boolean; nonManual: 'question' | 'negation' | 'yes' | 'none'; animation: SignAnimation; from: SigningPose; end: SigningPose; retract: SigningPose; start: number; duration: number; prep: number; pause: number };
 export type Performance = { items: PerformanceItem[]; duration: number };
 // A preserved non-Latin word gets a neutral hold, never a fabricated gesture.
@@ -27,9 +27,11 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
           ? letterAnimation(token.letter)
           : undefined;
     // An official dictionary clip does not validate a separate 3D motion.
-    // Only motion with explicit review status and source provenance may animate as a sign.
+    // Experimental mode may explicitly opt into prototype word motions while keeping unreviewed letters neutral.
     const reviewed = isReviewedAnimation(candidate);
-    const playable = !token.textOnly && reviewed ? candidate : undefined;
+    const playable = !token.textOnly && candidate && (
+      reviewed || (token.experimental === true && Boolean(token.word) && candidate.status === 'prototype')
+    ) ? candidate : undefined;
     const supported = Boolean(playable);
     const animation = playable ?? TEXT_ONLY_ANIMATION;
     const end = createSigningPose(); sampleKeyframes(animation, animation.duration, end);

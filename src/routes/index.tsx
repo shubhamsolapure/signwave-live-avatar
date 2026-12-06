@@ -174,6 +174,7 @@ type Frame = {
   how: string;
   verified: boolean;
   validatedAnimation: boolean;
+  illustrativeAnimation?: boolean;
   word: string | null;
   video: string | null;
   lookupUrl: string | null;
@@ -254,9 +255,10 @@ function toAvatarFrames(message: string): Frame[] {
           ...frame,
           word: frame.word || candidate,
           validatedAnimation: reviewed,
+          illustrativeAnimation: !reviewed,
           how: reviewed
             ? frame.how
-            : 'No reviewed, source-backed 3D motion is available for this word. The avatar will stay neutral; switch to Official video reference to view a signer clip when available.',
+            : 'Experimental 3D prototype motion (not verified ISL). Switch to Official video reference for source-backed signing.',
         }];
       }
       const raw = candidate.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -604,8 +606,8 @@ function Index() {
   const avatarSequence = useMemo<SequenceToken[]>(
     // Text-only fallback frames remain in sequence order as neutral holds,
     // so the caption index cannot drift from the avatar's playback index.
-    () => avatarFrames.map((f) => ({ word: f.word, letter: f.word || f.textOnly ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord, textOnly: f.textOnly })),
-    [avatarFrames],
+    () => avatarFrames.map((f) => ({ word: f.word, letter: f.word || f.textOnly ? undefined : f.big, punctuation: f.punctuation, sourceWord: f.sourceWord, textOnly: f.textOnly, experimental: mode === 'avatar' })),
+    [avatarFrames, mode],
   );
 
   const seek = (index: number, play = false) => {
@@ -658,6 +660,7 @@ function Index() {
     if (mode === "hybrid" && cur?.validatedAnimation) return "ISL animation reviewed and validated";
     if (mode === "hybrid" && cur?.video) return "Official reference video · confirm sign & context";
     if (mode === "avatar" && cur?.validatedAnimation) return "Reviewed 3D motion · source recorded";
+    if (mode === "avatar" && cur?.illustrativeAnimation) return "Experimental 3D gesture · not verified ISL";
     if (mode === "avatar" && cur?.word && cur?.video) return "Video match · no reviewed 3D animation";
     if (mode === "avatar" && cur?.word) return "3D animation unavailable · use text fallback";
     if (mode === "avatar") return "On-screen letter fallback · avatar neutral";
