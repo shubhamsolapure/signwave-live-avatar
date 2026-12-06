@@ -29,16 +29,15 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
     // An official dictionary clip does not validate a separate 3D motion.
     // Experimental mode may explicitly opt into prototype word motions while keeping unreviewed letters neutral.
     const reviewed = isReviewedAnimation(candidate);
-    const playable = !token.textOnly && candidate && (
-      reviewed || (token.experimental === true && Boolean(token.word) && candidate.status === 'prototype')
-    ) ? candidate : undefined;
-    const supported = Boolean(playable);
+    const experimentalWord = !token.textOnly && token.experimental === true && Boolean(token.word) && candidate?.status === 'prototype';
+    const playable = !token.textOnly && (reviewed || experimentalWord) ? candidate : undefined;
+    const supported = reviewed;
     const animation = playable ?? TEXT_ONLY_ANIMATION;
     const end = createSigningPose(); sampleKeyframes(animation, animation.duration, end);
     const pause = punctuationPause(token.punctuation);
     const final = index === tokens.length - 1;
     const retract = createSigningPose(); blendPose(end, NEUTRAL, pause > 0 || final ? 1 : 0.22, retract);
-    const prep = supported ? token.word ? 0.32 : 0.18 : 0.22;
+    const prep = playable ? token.word ? 0.32 : 0.18 : 0.22;
     const duration = prep + animation.duration + 0.22 + pause;
     // Do not infer linguistic head movements from a word label without reviewed cue data.
     items.push({ token, supported, nonManual: 'none', animation, from, end, retract, start, duration, prep, pause });
@@ -47,7 +46,8 @@ export function buildPerformance(tokens: SequenceToken[]): Performance {
   return { items, duration: start };
 }
 export function samplePerformance(item: PerformanceItem, time: number, out: SigningPose): void {
-  if (!item.supported) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }
+  const canPlay = item.supported || (!item.token.textOnly && item.token.experimental === true && Boolean(item.token.word) && item.animation.status === 'prototype');
+  if (!canPlay) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }
   if (time >= item.duration) { blendPose(item.retract, item.retract, 0, out); return; }
   const first = item.animation.keyframes[0];
   if (!first) { blendPose(NEUTRAL, NEUTRAL, 0, out); return; }

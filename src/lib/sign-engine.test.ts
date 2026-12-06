@@ -78,7 +78,7 @@ describe('review gate and continuous playback', () => {
       }
     }
   });
-  it('ignores legacy experimental opt-in for prototype words and letters', () => {
+  it('plays prototype word motions with explicit experimental opt-in while keeping unreviewed letters neutral and supported=false', () => {
     const queue = buildPerformance([
       Object.assign({ word: 'Hello' }, { experimental: true }),
       Object.assign({ word: null, letter: 'A' }, { experimental: true }),
@@ -87,8 +87,11 @@ describe('review gate and continuous playback', () => {
     expect(queue.items).toHaveLength(3);
     expect(queue.items.every((item) => !item.supported)).toBe(true);
     const out = createSigningPose();
-    for (const item of queue.items) {
-      expect(item.animation.status).toBe('prototype');
+    const wordItem = queue.items[0];
+    if (!wordItem) throw new Error('Missing word item');
+    samplePerformance(wordItem, wordItem.prep + wordItem.animation.duration * 0.5, out);
+    expect(out.right.wrist).not.toEqual(NEUTRAL.right.wrist);
+    for (const item of queue.items.slice(1)) {
       samplePerformance(item, item.prep + item.animation.duration * 0.5, out);
       expect(out).toEqual(NEUTRAL);
     }
