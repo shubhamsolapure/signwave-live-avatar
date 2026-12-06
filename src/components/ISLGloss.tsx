@@ -4,6 +4,7 @@ import { AlertTriangle, Check, ChevronLeft, ChevronRight, LoaderCircle, Pause, P
 import { Button } from "@/components/ui/button";
 import { generateISLGloss } from "@/lib/isl-gloss.functions";
 import type { GlossResult } from "@/lib/isl-gloss";
+import { getSignAnimation } from "@/lib/sign-animations";
 
 export default function ISLGloss({ message, onPlayOnAvatar }: { message: string; onPlayOnAvatar?: (tokens: string[]) => void }) {
   const generate = useServerFn(generateISLGloss);
@@ -95,11 +96,11 @@ export default function ISLGloss({ message, onPlayOnAvatar }: { message: string;
                   : <div className="flex h-full flex-col items-center justify-center gap-2 overflow-auto p-4 text-center">
                     <AlertTriangle className="text-destructive" />
                     <p className="font-semibold text-foreground">
-                      {current.hasPrototype ? `No official video clip · ${current.gloss}` : `Unsupported sign · ${current.gloss}`}
+                      {getSignAnimation(current.gloss) ? `No official video clip · ${current.gloss}` : `Unsupported sign · ${current.gloss}`}
                     </p>
                     <p className="break-words font-mono text-lg text-foreground">{current.letters.join(" · ")}</p>
                     <p className="text-sm text-muted-foreground">
-                      {current.hasPrototype
+                      {getSignAnimation(current.gloss)
                         ? "Experimental 3D prototype available via “Sign gloss on 3D avatar”; confirm with ISLRTC."
                         : "Fingerspelling needed · no invented gesture"}
                     </p>

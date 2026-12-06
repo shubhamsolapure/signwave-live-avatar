@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { APPROVED_SIGNS, lookupSign } from "./isl";
-import { getSignAnimation } from "./sign-animations";
 
 export const glossInputSchema = z.object({ message: z.string().trim().min(1).max(1000) });
 export const glossSchema = z.object({
@@ -8,7 +7,7 @@ export const glossSchema = z.object({
   notes: z.array(z.string().max(300)).max(5),
 });
 
-export type GlossClip = { gloss: string; video: string | null; letters: string[]; hasPrototype?: boolean };
+export type GlossClip = { gloss: string; video: string | null; letters: string[] };
 export type GlossResult = { message: string; sequence: GlossClip[]; notes: string[] };
 
 // Only dictionary-backed entries are eligible; never trust model-provided URLs or approval flags.
@@ -24,13 +23,7 @@ export function matchGloss(tokens: string[]): GlossClip[] {
     const key = gloss.toLowerCase();
     const sign = lookupSign(key === "thank-you" || key === "thank you" ? "thank" : key);
     const video = sign && /^[A-Za-z0-9_-]{11}$/.test(sign.video) ? sign.video : null;
-    const hasPrototype = !video && Boolean(getSignAnimation(key));
-    return {
-      gloss,
-      video,
-      letters: video ? [] : gloss.replace(/[^A-Z0-9]/g, "").split(""),
-      ...(hasPrototype ? { hasPrototype: true } : {}),
-    };
+    return { gloss, video, letters: video ? [] : gloss.replace(/[^A-Z0-9]/g, "").split("") };
   });
 }
 
