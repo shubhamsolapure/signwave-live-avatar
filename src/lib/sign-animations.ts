@@ -359,8 +359,8 @@ const COORDINATED_SIGNS: Record<string, SignAnimation> = {
 
 const MERGED_ANIMATIONS = {
   ...RAW_ANIMATIONS,
-  ...COORDINATED_SIGNS,
   ...(AMRITA_MOTIONS as unknown as Record<string, SignAnimation>),
+  ...COORDINATED_SIGNS,
 };
 
 // Both Case-Preserved and Lowercase keys mapped for 100% reliable matching.
@@ -374,6 +374,7 @@ export const SIGN_ANIMATIONS: Record<string, SignAnimation> = {
 export const LEGACY_WORDS = Object.keys(LEGACY_POSES);
 
 export const WORD_ANIMATION_SYNONYMS: Record<string, string> = {
+  "i": "I / Me", "me": "I / Me", "im": "I / Me",
   "helping": "Help", "helps": "Help", "helped": "Help",
   "drinking": "Drink", "drinks": "Drink", "drank": "Drink",
   "eating": "Eat", "eats": "Eat", "ate": "Eat",

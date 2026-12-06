@@ -583,7 +583,9 @@ function Index() {
     } else if (mode === "avatar") {
       setTranslationNotice(nextAvatarFrames.some((frame) => frame.validatedAnimation)
         ? "Playing reviewed 3D motions where available. Unsupported words and letters stay neutral."
-        : "No reviewed 3D motion is available for this message. The avatar stays neutral; switch to Official video reference for available signer clips.");
+        : nextAvatarFrames.some((frame) => frame.illustrativeAnimation)
+          ? "Playing experimental 3D prototype motions (not verified ISL). Switch to Official video reference for source-backed signer clips."
+          : "No reviewed 3D motion is available for this message. The avatar stays neutral; switch to Official video reference for available signer clips.");
     }
   };
 
