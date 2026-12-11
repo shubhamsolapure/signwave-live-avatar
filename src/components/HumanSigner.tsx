@@ -9,7 +9,7 @@ import { inspectSignerRig, isConnectedRigChain, normalizeRigBoneName, type Signe
 import { NEUTRAL, type SigningPose } from '@/lib/sign-animations';
 import type { Performance, PlayerState } from '@/lib/sign-performance';
 
-type BoneRig = { bone: THREE.Bone; rest: THREE.Quaternion };
+type BoneRig = { bone: THREE.Bone; rest: THREE.Quaternion; flexAxis?: THREE.Vector3; spreadAxis?: THREE.Vector3 };
 type AimBasis = { direction: THREE.Vector3; world: THREE.Quaternion };
 type ArmRig = {
   side: number;
@@ -154,7 +154,7 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
       if (o instanceof THREE.Bone) {
         rigBoneNames.push(o.name);
         liveBones.push([o.name, o]);
-        bones.current[normalizeRigBoneName(o.name)] = { bone: o, rest: o.quaternion.clone() };
+        bones.current[normalizeRigBoneName(o.name)] = { bone: o, rest: o.quaternion.clone(), flexAxis: new THREE.Vector3(1, 0, 0), spreadAxis: new THREE.Vector3(0, 0, 1) };
       }
     });
 
@@ -177,6 +177,31 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     }
 
     root.updateWorldMatrix(true, true);
+    // Calibrate joint axes from the loaded bind-pose geometry instead of assuming
+    // every GLB uses the same local X axis for finger flexion.
+    for (const side of SIDES) {
+      const wrist = bones.current[side + 'hand']?.bone;
+      if (!wrist) continue;
+      wrist.getWorldQuaternion(tmp.world);
+      const palmNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(tmp.world).normalize();
+      for (const finger of [...FINGERS, 'Thumb'] as const) {
+        for (let joint = 1; joint <= 3; joint++) {
+          const key = side + 'hand' + finger.toLowerCase() + joint;
+          const current = bones.current[key];
+          if (!current) continue;
+          const next = bones.current[side + 'hand' + finger.toLowerCase() + (joint + 1)]?.bone;
+          current.bone.getWorldPosition(tmp.a);
+          if (next) next.getWorldPosition(tmp.b);
+          else tmp.b.set(0, 1, 0).applyQuaternion(current.bone.getWorldQuaternion(tmp.world)).add(tmp.a);
+          const direction = tmp.b.clone().sub(tmp.a).normalize();
+          const worldAxis = new THREE.Vector3().crossVectors(direction, palmNormal).normalize();
+          const worldQ = current.bone.getWorldQuaternion(new THREE.Quaternion());
+          if (worldAxis.lengthSq() > 1e-8) current.flexAxis = worldAxis.applyQuaternion(worldQ.clone().invert()).normalize();
+          current.spreadAxis = palmNormal.clone().applyQuaternion(worldQ.invert()).normalize();
+        }
+      }
+    }
+
     const rigReport: SignerRigReport = inspectSignerRig(rigBoneNames, liveBones);
     completeRig.current = rigReport.canAnimateBothHands;
     const debugWindow = window as unknown as { __signerRigReport?: SignerRigReport };
@@ -259,6 +284,13 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
     tmp.q.premultiply(rig.rest);
     // A short quaternion ease removes tiny mechanical snaps between sampled poses
     // while retaining the exact authored target handshape and joint limits.
+    if (blend >= 1) rig.bone.quaternion.copy(tmp.q);
+    else rig.bone.quaternion.slerp(tmp.q, clamp(blend, 0, 1));
+  }
+  function rotateCalibrated(rig: BoneRig | undefined, angle: number, axis: THREE.Vector3 | undefined, blend = 1): void {
+    if (!rig || !axis || axis.lengthSq() < 1e-8) return;
+    tmp.q.setFromAxisAngle(axis, angle);
+    tmp.q.premultiply(rig.rest);
     if (blend >= 1) rig.bone.quaternion.copy(tmp.q);
     else rig.bone.quaternion.slerp(tmp.q, clamp(blend, 0, 1));
   }
@@ -374,17 +406,19 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
         const pip = clamp(finger.pip, 0, 1.85);
         const dip = clamp(finger.dip, 0, 1.35);
         const spread = clamp(finger.spread, -0.35, 0.35);
-        rotate(joints[0], mcp, 0, rig.side * spread, handBlend);
-        rotate(joints[1], pip, 0, 0, handBlend);
-        rotate(joints[2], dip, 0, 0, handBlend);
+        rotateCalibrated(joints[0], mcp, joints[0]?.flexAxis, handBlend);
+        rotateCalibrated(joints[0], rig.side * spread, joints[0]?.spreadAxis, handBlend);
+        rotateCalibrated(joints[1], pip, joints[1]?.flexAxis, handBlend);
+        rotateCalibrated(joints[2], dip, joints[2]?.flexAxis, handBlend);
       }
       const thumb = frame.handshape.thumb;
       const opp = clamp(thumb.opposition, 0, 1.1);
       const flex = clamp(thumb.flexion, 0, 1.3);
       // Thumb CMC (1), MCP (2), IP (3)
-      rotate(rig.thumb[0], opp * 0.68 + flex * 0.22, rig.side * opp * 0.32, -rig.side * opp * 0.42, handBlend);
-      rotate(rig.thumb[1], flex * 0.42, 0, -rig.side * flex * 0.62, handBlend);
-      rotate(rig.thumb[2], flex * 0.32, 0, -rig.side * flex * 0.48, handBlend);
+      rotateCalibrated(rig.thumb[0], opp * 0.68 + flex * 0.22, rig.thumb[0]?.flexAxis, handBlend);
+      rotateCalibrated(rig.thumb[0], rig.side * opp * 0.42, rig.thumb[0]?.spreadAxis, handBlend);
+      rotateCalibrated(rig.thumb[1], flex * 0.42, rig.thumb[1]?.flexAxis, handBlend);
+      rotateCalibrated(rig.thumb[2], flex * 0.32, rig.thumb[2]?.flexAxis, handBlend);
     }
     if (!ready.current) {
       ready.current = true;
