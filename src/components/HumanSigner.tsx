@@ -289,8 +289,8 @@ export default function HumanSigner({ pose, player, queue, demoTurn }: { pose: S
   }
   function rotateCalibrated(rig: BoneRig | undefined, angle: number, axis: THREE.Vector3 | undefined, blend = 1): void {
     if (!rig || !axis || axis.lengthSq() < 1e-8) return;
-    tmp.q.setFromAxisAngle(axis, angle);
-    tmp.q.premultiply(rig.rest);
+    tmp.world.setFromAxisAngle(axis, angle);
+    tmp.q.copy(rig.rest).multiply(tmp.world);
     if (blend >= 1) rig.bone.quaternion.copy(tmp.q);
     else rig.bone.quaternion.slerp(tmp.q, clamp(blend, 0, 1));
   }
